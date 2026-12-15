@@ -161,6 +161,9 @@ export async function getTopic(db: Db, id: number) {
   return topic ?? null;
 }
 
+/** Claim a planned slot for drafting: exactly one caller wins, so a slot the owner skipped is never drafted. */
+export const claimForDrafting = (db: Db, id: number) => transition(db, id, "planned", "drafting");
+
 /** Claim an approved slot for publishing: exactly one caller wins. */
 export const claimForPublishing = (db: Db, id: number) => transition(db, id, "approved", "publishing");
 

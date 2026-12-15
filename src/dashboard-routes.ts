@@ -2,7 +2,7 @@ import express, { Router, type Request, type Response } from "express";
 import type { AppDeps } from "./app";
 import { DAY_MS } from "./clock";
 import type { SessionPayload } from "./auth-routes";
-import { editDraft, regenerateDraft, swapTopic, type EditResult } from "./editing";
+import { editableSlot, editDraft, regenerateDraft, swapTopic, type EditResult } from "./editing";
 import { approveSlot, getSlot, listPublished, listQueue, skipSlot, unapproveSlot } from "./slots";
 import { loadTokenStatus } from "./token-store";
 import { dashboardPage, editPage, historyPage, messagePage } from "./views";
@@ -70,8 +70,8 @@ export function dashboardRoutes(deps: AppDeps): Router {
 
   router.get("/dashboard/slots/:id/edit", async (req, res) => {
     const id = slotId(req);
-    const slot = id === null ? null : await getSlot(deps.db, id);
-    if (!slot?.draftText || !["awaiting_approval", "approved"].includes(slot.state)) {
+    const slot = id === null ? null : await editableSlot(deps.db, id, deps.clock.now());
+    if (!slot?.draftText) {
       res.status(409).type("text").send(CONFLICT);
       return;
     }
@@ -81,7 +81,7 @@ export function dashboardRoutes(deps: AppDeps): Router {
   router.post("/dashboard/slots/:id/edit", express.urlencoded({ extended: false, limit: "50kb" }), async (req, res) => {
     const id = slotId(req);
     const text = typeof req.body?.text === "string" ? req.body.text : "";
-    const result = id === null ? ({ status: "conflict" } as const) : await editDraft(deps.db, id, text, deps.clock.now());
+    const result = id === null ? ({ status: "conflict" } as const) : await editDraft(deps.db, id, text, deps.clock);
     if (result.status === "rejected" && id !== null) {
       const slot = await getSlot(deps.db, id);
       res.status(422).type("html").send(editPage({ id, scheduledAt: slot!.scheduledAt, text, errors: result.reasons }));
@@ -92,12 +92,12 @@ export function dashboardRoutes(deps: AppDeps): Router {
 
   router.post("/dashboard/slots/:id/regenerate", async (req, res) => {
     const id = slotId(req);
-    await attempt(res, async () => (id === null ? { status: "conflict" } : regenerateDraft(deps.db, deps.adapters.llm, id, deps.clock.now())));
+    await attempt(res, async () => (id === null ? { status: "conflict" } : regenerateDraft(deps.db, deps.adapters.llm, id, deps.clock)));
   });
 
   router.post("/dashboard/slots/:id/swap-topic", async (req, res) => {
     const id = slotId(req);
-    await attempt(res, async () => (id === null ? { status: "conflict" } : swapTopic(deps.db, deps.adapters.llm, id, deps.clock.now())));
+    await attempt(res, async () => (id === null ? { status: "conflict" } : swapTopic(deps.db, deps.adapters.llm, id, deps.clock)));
   });
 
   router.post("/dashboard/slots/:id/unapprove", async (req, res) => {

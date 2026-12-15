@@ -1,7 +1,7 @@
 import { formatCairoSlot } from "./cairo-time";
 import { linkedinPostUrl } from "./linkedin";
 import { splitPreview } from "./preview";
-import type { PublishedPost, QueueItem } from "./slots";
+import { EDITABLE_STATES, type PublishedPost, type QueueItem } from "./slots";
 
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -78,7 +78,7 @@ function slotCard(item: QueueItem): string {
       : "";
   const action = (name: string, label: string) =>
     `<form method="post" action="/dashboard/slots/${item.id}/${name}"><button type="submit" class="secondary">${label}</button></form>`;
-  const hasDraft = item.state === "awaiting_approval" || item.state === "approved";
+  const hasDraft = EDITABLE_STATES.includes(item.state);
   const actions = [
     item.state === "approved" ? action("unapprove", "Un-approve") : "",
     hasDraft ? `<a class="button secondary" href="/dashboard/slots/${item.id}/edit">Edit</a>` : "",
@@ -148,7 +148,7 @@ export function editPage(opts: { id: number; scheduledAt: Date; text: string; er
     `<main>
 ${nav}
 <h1>Edit draft</h1>
-<p class="meta">${escapeHtml(formatCairoSlot(opts.scheduledAt))}. Your text is checked for length and hashtags only; the AI never rewrites it. Saving it sends the post back to awaiting approval.</p>
+<p class="meta">${escapeHtml(formatCairoSlot(opts.scheduledAt))}. Your text is checked against the format rules (length, hashtags, banned phrases, no links); the AI never rewrites it. Saving it sends the post back to awaiting approval.</p>
 ${errors}
 <form method="post" action="/dashboard/slots/${opts.id}/edit">
 <textarea name="text" required>${escapeHtml(opts.text)}</textarea>

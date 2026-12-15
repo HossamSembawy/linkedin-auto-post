@@ -1,3 +1,4 @@
+import type { Clock } from "./clock";
 import type { Db } from "./db";
 import { draftCheckedPost } from "./drafting";
 import type { LlmPort } from "./llm";
@@ -12,42 +13,52 @@ export type EditResult =
   | { status: "rejected"; reasons: string[] }
   | { status: "no-topic" };
 
-async function editableSlot(db: Db, id: number, now: Date) {
+export async function editableSlot(db: Db, id: number, now: Date) {
   const slot = await getSlot(db, id);
   return slot && EDITABLE_STATES.includes(slot.state) && slot.scheduledAt > now ? slot : null;
 }
 
 /** Save the owner's own text. Only the deterministic rules apply: the AI never rewrites an edit. */
-export async function editDraft(db: Db, id: number, rawText: string, now: Date): Promise<EditResult> {
-  const slot = await editableSlot(db, id, now);
+export async function editDraft(db: Db, id: number, rawText: string, clock: Clock): Promise<EditResult> {
+  const slot = await editableSlot(db, id, clock.now());
   if (!slot) return { status: "conflict" };
   const text = rawText.replace(/\r\n/g, "\n").trim();
   const reasons = checkPostRules(text, slot.kind);
   if (reasons.length > 0) return { status: "rejected", reasons };
-  return (await replaceDraft(db, id, now, { draftText: text })) ? { status: "ok" } : { status: "conflict" };
+  return { status: (await replaceDraft(db, id, clock.now(), { draftText: text })) ? "ok" : "conflict" };
 }
 
-/** A new safety-checked draft on the slot's current topic. */
-export async function regenerateDraft(db: Db, llm: LlmPort, id: number, now: Date): Promise<EditResult> {
-  const slot = await editableSlot(db, id, now);
-  const topic = slot?.topicId != null ? await getTopic(db, slot.topicId) : null;
-  if (!slot || !topic) return { status: "conflict" };
-  const draft = await draftCheckedPost(llm, { topic: topic.text, openToWork: slot.openToWork });
+/** Draft `topicText`, and if it passes the safety check put it on the slot. */
+async function draftAndReplace(
+  db: Db,
+  llm: LlmPort,
+  slot: { id: number; openToWork: boolean },
+  topicText: string,
+  clock: Clock,
+  topicId?: number,
+): Promise<EditResult> {
+  const draft = await draftCheckedPost(llm, { topic: topicText, openToWork: slot.openToWork });
   if (!draft.ok) return { status: "rejected", reasons: draft.reasons };
-  return (await replaceDraft(db, id, now, { draftText: draft.text })) ? { status: "ok" } : { status: "conflict" };
+  const done = await replaceDraft(db, slot.id, clock.now(), { draftText: draft.text, topicId });
+  return { status: done ? "ok" : "conflict" };
+}
+
+/** A new safety-checked draft on the slot's current topic. The clock is read again after the slow AI call, so a draft that finishes after the slot time is refused. */
+export async function regenerateDraft(db: Db, llm: LlmPort, id: number, clock: Clock): Promise<EditResult> {
+  const slot = await editableSlot(db, id, clock.now());
+  const topic = slot?.kind === "topic" && slot.topicId !== null ? await getTopic(db, slot.topicId) : null;
+  if (!slot || !topic) return { status: "conflict" };
+  return draftAndReplace(db, llm, slot, topic.text, clock);
 }
 
 /**
  * Move the slot to the next unused topic and draft it. The old topic is released: no slot holds
- * it any more, so it is unused again (and goes to the back of the rotation).
+ * it any more, so it is unused again and can be picked for another slot.
  */
-export async function swapTopic(db: Db, llm: LlmPort, id: number, now: Date): Promise<EditResult> {
-  const slot = await editableSlot(db, id, now);
+export async function swapTopic(db: Db, llm: LlmPort, id: number, clock: Clock): Promise<EditResult> {
+  const slot = await editableSlot(db, id, clock.now());
   if (!slot || slot.topicId === null || slot.kind !== "topic") return { status: "conflict" };
   const next = await pickTopic(db, [slot.topicId]);
   if (!next) return { status: "no-topic" };
-  const draft = await draftCheckedPost(llm, { topic: next.text, openToWork: slot.openToWork });
-  if (!draft.ok) return { status: "rejected", reasons: draft.reasons };
-  const done = await replaceDraft(db, id, now, { draftText: draft.text, topicId: next.id });
-  return done ? { status: "ok" } : { status: "conflict" };
+  return draftAndReplace(db, llm, slot, next.text, clock, next.id);
 }

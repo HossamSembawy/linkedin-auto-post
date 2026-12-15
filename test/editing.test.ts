@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { topics } from "../src/db/schema";
+import { slots, topics } from "../src/db/schema";
 import { queueAt, startAt, tickAt, validPost } from "./helpers/harness";
 
 // Fri 2026-01-16 18:00 Cairo drafts the week: Sun 18 Jan and Tue 20 Jan topic posts at 09:00 Cairo
@@ -169,6 +169,20 @@ describe("un-approving and skipping", () => {
     expect(await stateOf(t, t.sunday)).toBe("skipped");
   });
 
+  it("a slot the owner skipped before it was drafted is never drafted", async () => {
+    const t = await startAt(FRIDAY);
+    await t.agent.get("/dashboard").expect(200);
+    // Plan the week without drafting yet (a tick before Friday 18:00), then skip Tuesday and draft.
+    await tickAt(t, "2026-01-16T10:00:00Z");
+    const ids = [...(await queueAt(t.agent)).matchAll(/data-slot="(\d+)"/g)].map((m) => Number(m[1]));
+    await t.agent.post(`/dashboard/slots/${ids[1]}/skip`).expect(302);
+    await tickAt(t, FRIDAY);
+    expect(t.llm.topics).toHaveLength(1);
+    const html = await queueAt(t.agent);
+    expect(html.match(/>skipped</g)).toHaveLength(1);
+    expect(html.match(/>awaiting approval</g)).toHaveLength(1);
+  });
+
   it("can skip a slot that has no draft yet", async () => {
     const t = await draftedWeek();
     await act(t, t.wednesday, "skip").expect(302);
@@ -178,13 +192,13 @@ describe("un-approving and skipping", () => {
 
 describe("once a slot has moved on", () => {
   const actions = ["edit", "regenerate", "swap-topic", "unapprove", "skip"] as const;
-  const attempt = (t: Week, id: number, action: (typeof actions)[number]) =>
+  const perform = (t: Week, id: number, action: (typeof actions)[number]) =>
     action === "edit" ? edit(t, id, validPost("Too late")) : act(t, id, action);
 
   async function expectLocked(t: Week, id: number, state: string) {
     expect(await stateOf(t, id)).toBe(state);
     const before = card(await queueAt(t.agent), id);
-    for (const action of actions) await attempt(t, id, action).expect(409);
+    for (const action of actions) await perform(t, id, action).expect(409);
     expect(card(await queueAt(t.agent), id)).toBe(before);
   }
 
@@ -218,10 +232,24 @@ describe("once a slot has moved on", () => {
     await expectLocked(t, t.sunday, "failed");
   });
 
+  it.each(["publishing", "drafting"] as const)("refuses every change to a slot that is %s", async (state) => {
+    const t = await draftedWeek();
+    await t.db.update(slots).set({ state }).where(eq(slots.id, t.sunday));
+    await expectLocked(t, t.sunday, state);
+  });
+
   it("refuses changes once the slot time has passed, even before the tick settles it", async () => {
     const t = await draftedWeek();
     t.clock.set(SUNDAY_SLOT);
-    for (const action of actions) await attempt(t, t.sunday, action).expect(409);
+    for (const action of actions) await perform(t, t.sunday, action).expect(409);
+  });
+
+  it("does not even offer the edit page for a slot that has moved on", async () => {
+    const t = await draftedWeek();
+    await t.agent.get(`/dashboard/slots/${t.wednesday}/edit`).expect(409); // no draft
+    await t.agent.get(`/dashboard/slots/${t.sunday}/edit`).expect(200);
+    t.clock.set(SUNDAY_SLOT);
+    await t.agent.get(`/dashboard/slots/${t.sunday}/edit`).expect(409);
   });
 
   it("needs the owner to be signed in", async () => {
