@@ -1,6 +1,6 @@
 import { createDemo } from "../src/demo";
 
-const port = Number(process.env.PORT ?? 3000);
+const port = Number(process.env.PORT) || 3000;
 const demo = await createDemo({ port });
 demo.app.listen(port, () => {
   console.log(`\nDemo running: open http://localhost:${port}`);

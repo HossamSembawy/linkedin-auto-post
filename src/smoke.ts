@@ -22,7 +22,7 @@ export async function runSmoke(baseUrl: string, options: { loginHost?: string; p
       const outcome = await run();
       return outcome instanceof Error ? { name, ok: false, detail: outcome.message } : { name, ok: true, detail: outcome };
     } catch (err) {
-      return { name, ok: false, detail: `could not reach ${base}: ${err instanceof Error ? err.message : String(err)}` };
+      return { name, ok: false, detail: `the check failed: ${err instanceof Error ? err.message : String(err)} (is ${base} reachable?)` };
     }
   };
 
@@ -54,8 +54,8 @@ export async function runSmoke(baseUrl: string, options: { loginHost?: string; p
       if (redirectUri !== `${publicUrl}/auth/linkedin/callback`) {
         return new Error(`redirect_uri is ${redirectUri}; it must be ${publicUrl}/auth/linkedin/callback, exactly as set in the LinkedIn app`);
       }
-      const secure = publicUrl.startsWith("https://") && !/;\s*secure/i.test(res.headers.get("set-cookie") ?? "");
-      return secure ? new Error("the sign-in cookie is not marked Secure on an https site") : `redirects to LinkedIn with redirect_uri ${redirectUri}`;
+      const cookieNotSecure = publicUrl.startsWith("https://") && !/;\s*secure/i.test(res.headers.get("set-cookie") ?? "");
+      return cookieNotSecure ? new Error("the sign-in cookie is not marked Secure on an https site") : `redirects to LinkedIn with redirect_uri ${redirectUri}`;
     }),
   ];
 }

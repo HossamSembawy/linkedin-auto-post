@@ -2,7 +2,7 @@ import { runSmoke } from "../src/smoke";
 
 const url = process.argv[2] ?? process.env.BASE_URL;
 if (!url) {
-  console.error("Usage: npm run smoke -- https://your-app.onrender.com   (or set BASE_URL)");
+  console.error("Usage: npm run smoke -- https://your-app.onrender.com   (or export BASE_URL first)");
   process.exit(2);
 }
 console.log(`Checking ${url} ...\n(Render's free service sleeps when idle; the first request can take about a minute.)\n`);

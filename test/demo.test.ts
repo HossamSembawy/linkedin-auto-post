@@ -25,7 +25,7 @@ describe("the demo", () => {
     expect(checkPostRules(hs, "hsdhikr")).toEqual([]);
   });
 
-  it("only lets the demo owner in", async () => {
+  it("keeps the dashboard behind the sign-in", async () => {
     const demo = await createDemo();
     await request(demo.app).get("/dashboard").expect(302).expect("location", "/login");
   });
