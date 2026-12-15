@@ -34,7 +34,7 @@ export function dashboardRoutes(deps: AppDeps): Router {
   });
 
   const CONFLICT = "This can't be changed any more: it isn't awaiting approval or approved, or its time has passed.";
-  const slotId = (req: Request) => {
+  const idParam = (req: Request) => {
     const id = Number(req.params.id);
     return Number.isInteger(id) ? id : null;
   };
@@ -71,7 +71,7 @@ export function dashboardRoutes(deps: AppDeps): Router {
   };
 
   router.get("/dashboard/slots/:id/edit", async (req, res) => {
-    const id = slotId(req);
+    const id = idParam(req);
     const slot = id === null ? null : await editableSlot(deps.db, id, deps.clock.now());
     if (!slot?.draftText) {
       res.status(409).type("text").send(CONFLICT);
@@ -81,7 +81,7 @@ export function dashboardRoutes(deps: AppDeps): Router {
   });
 
   router.post("/dashboard/slots/:id/edit", express.urlencoded({ extended: false, limit: "50kb" }), async (req, res) => {
-    const id = slotId(req);
+    const id = idParam(req);
     const text = typeof req.body?.text === "string" ? req.body.text : "";
     const result = id === null ? ({ status: "conflict" } as const) : await editDraft(deps.db, id, text, deps.clock);
     if (result.status === "rejected" && id !== null) {
@@ -93,22 +93,22 @@ export function dashboardRoutes(deps: AppDeps): Router {
   });
 
   router.post("/dashboard/slots/:id/regenerate", async (req, res) => {
-    const id = slotId(req);
+    const id = idParam(req);
     await attempt(res, async () => (id === null ? { status: "conflict" } : regenerateDraft(deps.db, deps.adapters.llm, id, deps.clock)));
   });
 
   router.post("/dashboard/slots/:id/swap-topic", async (req, res) => {
-    const id = slotId(req);
+    const id = idParam(req);
     await attempt(res, async () => (id === null ? { status: "conflict" } : swapTopic(deps.db, deps.adapters.llm, id, deps.clock)));
   });
 
   router.post("/dashboard/slots/:id/unapprove", async (req, res) => {
-    const id = slotId(req);
+    const id = idParam(req);
     respond(res, { status: id !== null && (await unapproveSlot(deps.db, id, deps.clock.now())) ? "ok" : "conflict" });
   });
 
   router.post("/dashboard/slots/:id/skip", async (req, res) => {
-    const id = slotId(req);
+    const id = idParam(req);
     const skipped = id !== null && (await skipSlot(deps.db, id, deps.clock.now(), "Skipped by the owner."));
     respond(res, { status: skipped ? "ok" : "conflict" });
   });
@@ -140,18 +140,14 @@ export function dashboardRoutes(deps: AppDeps): Router {
   const textOf = (req: Request) => (typeof req.body?.text === "string" ? req.body.text : "");
 
   router.post("/dashboard/topics", form, async (req, res) => topicResult(res, await addTopic(deps.db, textOf(req))));
-  router.post("/dashboard/topics/:id/edit", form, async (req, res) => {
-    const id = slotId(req);
-    topicResult(res, id === null ? { ok: false, status: 404, message: "No such topic." } : await editTopic(deps.db, id, textOf(req)));
-  });
-  router.post("/dashboard/topics/:id/toggle", async (req, res) => {
-    const id = slotId(req);
-    topicResult(res, id === null ? { ok: false, status: 404, message: "No such topic." } : await toggleTopic(deps.db, id));
-  });
-  router.post("/dashboard/topics/:id/delete", async (req, res) => {
-    const id = slotId(req);
-    topicResult(res, id === null ? { ok: false, status: 404, message: "No such topic." } : await deleteTopic(deps.db, id));
-  });
+  const NO_SUCH_TOPIC: TopicChange = { ok: false, status: 404, message: "No such topic." };
+  const onTopic = (change: (id: number, req: Request) => Promise<TopicChange>) => async (req: Request, res: Response) => {
+    const id = idParam(req);
+    topicResult(res, id === null ? NO_SUCH_TOPIC : await change(id, req));
+  };
+  router.post("/dashboard/topics/:id/edit", form, onTopic((id, req) => editTopic(deps.db, id, textOf(req))));
+  router.post("/dashboard/topics/:id/toggle", onTopic((id) => toggleTopic(deps.db, id)));
+  router.post("/dashboard/topics/:id/delete", onTopic((id) => deleteTopic(deps.db, id)));
 
   router.get("/dashboard/history", async (_req, res) => {
     res.type("html").send(historyPage({ posts: await listPublished(deps.db) }));

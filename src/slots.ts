@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import { DAY_MS } from "./clock";
 import type { Db } from "./db";
 import { slots, topics, type SlotKind, type SlotState } from "./db/schema";
@@ -29,6 +29,9 @@ export async function plannedTopicSlotsBetween(db: Db, from: Date, to: Date) {
     .orderBy(asc(slots.scheduledAt));
 }
 
+/** Slots in these states never published, so they no longer hold their topic. */
+export const RELEASED_STATES: SlotState[] = ["skipped", "missed", "failed"];
+
 /** A topic that can still be picked: enabled, never published, and not already given to a live slot. */
 export const unusedTopicFilter = (db: Db) =>
   and(
@@ -39,7 +42,7 @@ export const unusedTopicFilter = (db: Db) =>
       db
         .select({ id: slots.topicId })
         .from(slots)
-        .where(and(isNotNull(slots.topicId), ne(slots.state, "skipped"))),
+        .where(and(isNotNull(slots.topicId), notInArray(slots.state, RELEASED_STATES))),
     ),
   );
 
@@ -52,7 +55,7 @@ export async function pickTopic(db: Db, alsoExclude: number[] = []) {
     .from(topics)
     .where(and(unusedTopicFilter(db), alsoExclude.length ? notInArray(topics.id, alsoExclude) : undefined))
     // Rotate: topics given to fewer slots first, so skipped drafts don't make the same topic return at once.
-    .orderBy(asc(sql`(select count(*) from ${slots} where ${slots.topicId} = ${topics.id})`), asc(topics.id))
+    .orderBy(asc(sql`(select count(*) from "slots" s where s."topic_id" = "topics"."id")`), asc(topics.id))
     .limit(1);
   return topic ?? null;
 }

@@ -1,9 +1,9 @@
-import { asc, eq, sql } from "drizzle-orm";
-import type { Job, JobSource } from "./app";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { JobSource } from "./app";
 import type { Db } from "./db";
 import { appState, slots, topics } from "./db/schema";
 import type { Notifier } from "./notifier";
-import { unusedTopicFilter } from "./slots";
+import { RELEASED_STATES, unusedTopicFilter } from "./slots";
 
 /** The owner is alerted when fewer than this many unused topics remain. */
 export const LOW_TOPIC_THRESHOLD = 10;
@@ -24,7 +24,7 @@ export async function listTopics(db: Db): Promise<TopicRow[]> {
       text: topics.text,
       enabled: topics.enabled,
       used: sql<boolean>`${topics.usedAt} is not null`,
-      held: sql<boolean>`exists (select 1 from ${slots} where ${slots.topicId} = ${topics.id} and ${slots.state} <> 'skipped')`,
+      held: sql<boolean>`exists (select 1 from "slots" s where s."topic_id" = "topics"."id" and s."state" not in ('skipped', 'missed', 'failed'))`,
     })
     .from(topics)
     .orderBy(asc(topics.id));
@@ -89,56 +89,65 @@ export async function toggleTopic(db: Db, id: number): Promise<TopicChange> {
 }
 
 /**
- * Delete a topic that no post has used. A topic that skipped slots still point at is released
- * from them first; one that belongs to a live or published post stays, and can be turned off.
+ * Delete a topic that no post is using. Slots that were skipped, missed or failed let go of it
+ * first; one that belongs to a live or published post stays, and can be turned off instead.
  */
 export async function deleteTopic(db: Db, id: number): Promise<TopicChange> {
   const topic = await getTopic(db, id);
   if (!topic) return { ok: false, status: 404, message: "No such topic." };
-  await db.update(slots).set({ topicId: null }).where(sql`${slots.topicId} = ${id} and ${slots.state} = 'skipped'`);
-  const [ref] = await db.select({ id: slots.id }).from(slots).where(eq(slots.topicId, id)).limit(1);
-  if (ref) {
-    return { ok: false, status: 409, message: "This topic belongs to a post, so it can't be deleted. Turn it off instead." };
+  const belongsToPost: TopicChange = {
+    ok: false,
+    status: 409,
+    message: "This topic belongs to a post, so it can't be deleted. Turn it off instead.",
+  };
+  try {
+    await db.update(slots).set({ topicId: null }).where(and(eq(slots.topicId, id), inArray(slots.state, RELEASED_STATES)));
+    await db.delete(topics).where(eq(topics.id, id)); // the foreign key refuses it while a live or published post holds it
+  } catch {
+    return belongsToPost;
   }
-  await db.delete(topics).where(eq(topics.id, id));
   return { ok: true };
 }
 
 const ALERT_KEY = "low-topic-alert";
-interface AlertState {
-  /** True from the moment the alert fires until the list is topped up to the threshold again. */
-  alerted: boolean;
-  /** Counts alerts sent; part of each job key so every alert and re-arm is its own run-once job. */
-  epoch: number;
+/** "alerted" from the moment the alert fires until the list is topped up to the threshold again. */
+type AlertState = "clear" | "alerted";
+
+/**
+ * Atomically move the alert state `from` -> `to`; true only for the caller that made the move.
+ * The row is created as "clear" on first use. Compare-and-set, not a run-once job key, so a failure
+ * halfway never leaves the alert permanently stuck.
+ */
+async function swapAlertState(db: Db, from: AlertState, to: AlertState): Promise<boolean> {
+  await db.insert(appState).values({ key: ALERT_KEY, value: "clear" }).onConflictDoNothing();
+  const moved = await db
+    .update(appState)
+    .set({ value: to })
+    .where(and(eq(appState.key, ALERT_KEY), eq(appState.value, from)))
+    .returning({ key: appState.key });
+  return moved.length > 0;
 }
 
 async function loadAlertState(db: Db): Promise<AlertState> {
   const [row] = await db.select().from(appState).where(eq(appState.key, ALERT_KEY));
-  return row ? (JSON.parse(row.value) as AlertState) : { alerted: false, epoch: 0 };
+  return row?.value === "alerted" ? "alerted" : "clear";
 }
 
-async function saveAlertState(db: Db, state: AlertState): Promise<void> {
-  const value = JSON.stringify(state);
-  await db.insert(appState).values({ key: ALERT_KEY, value }).onConflictDoUpdate({ target: appState.key, set: { value } });
-}
-
-/** Alert once when the unused topics drop below the threshold; re-arm once the list is topped up. */
+/**
+ * Alert once when the unused topics drop below the threshold; re-arm once the list is topped up.
+ * Each check is its own job (keyed by the tick time) that claims the state change before acting.
+ */
 export function topicAlertJobs(deps: { db: Db; notifier: Notifier }): JobSource {
   const { db, notifier } = deps;
-  return async () => {
+  return async (now) => {
     const [count, state] = await Promise.all([unusedTopicCount(db), loadAlertState(db)]);
-    const jobs: Job[] = [];
-    if (count < LOW_TOPIC_THRESHOLD && !state.alerted) {
-      jobs.push({
-        key: `low-topics-alert:${state.epoch}`,
-        run: async () => {
-          await notifier.lowTopics(count);
-          await saveAlertState(db, { alerted: true, epoch: state.epoch + 1 });
-        },
-      });
-    } else if (count >= LOW_TOPIC_THRESHOLD && state.alerted) {
-      jobs.push({ key: `low-topics-rearm:${state.epoch}`, run: () => saveAlertState(db, { alerted: false, epoch: state.epoch }) });
+    const key = `topic-alert-check:${now.toISOString()}`;
+    if (count < LOW_TOPIC_THRESHOLD && state === "clear") {
+      return [{ key, run: async () => void ((await swapAlertState(db, "clear", "alerted")) && (await notifier.lowTopics(count))) }];
     }
-    return jobs;
+    if (count >= LOW_TOPIC_THRESHOLD && state === "alerted") {
+      return [{ key, run: async () => void (await swapAlertState(db, "alerted", "clear")) }];
+    }
+    return [];
   };
 }

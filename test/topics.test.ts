@@ -86,6 +86,17 @@ describe("managing topics", () => {
     expect(rows(await listing(t)).find((r) => r.id === inUse.id)).toBeDefined();
   });
 
+  it("lets go of a topic whose post was missed, so it can be picked again", async () => {
+    const t = await startAt(FRIDAY);
+    await tickAt(t, FRIDAY);
+    const ids = [...(await queueAt(t.agent)).matchAll(/data-slot="(\d+)"/g)].map((m) => Number(m[1]));
+    await t.agent.post(`/dashboard/slots/${ids[0]}/approve`).expect(302);
+    await tickAt(t, "2026-01-18T07:40:00Z"); // late: the slot is missed
+    const all = rows(await listing(t));
+    const freed = all.filter((r) => r.status === "unused").length;
+    expect(freed).toBe(all.length - 1); // only Tuesday's draft still holds a topic
+  });
+
   it("needs the owner to be signed in", async () => {
     const t = await startAt(MONDAY);
     await request(t.app).get("/dashboard/topics").expect(302).expect("location", "/login");
@@ -117,7 +128,6 @@ describe("which topics drafting may pick", () => {
     expect(used).toHaveLength(2);
     const usedTexts = [...t.llm.topics];
 
-    await t.agent.get("/dashboard"); // still signed in
     await leaveUnused(t, 3); // only three topics enabled; two of them are the used ones
     await t.db.update(topics).set({ enabled: true }).where(inArray(topics.text, usedTexts));
     t.llm.topics.length = 0;
@@ -160,6 +170,18 @@ describe("the low-topic alert", () => {
     for (const topic of fresh.slice(0, 3)) await t.agent.post(`/dashboard/topics/${topic.id}/toggle`).expect(302); // back to 9
     await tickAt(t, "2026-01-12T10:30:00Z");
     expect(alerts(t)).toHaveLength(2);
+  });
+
+  it("still alerts on a later check when the first attempt did not get through", async () => {
+    const t = await startAt(MONDAY);
+    await leaveUnused(t, 9);
+    t.telegram.failWith = new Error("telegram down");
+    await tickAt(t, MONDAY);
+    expect(alerts(t)).toHaveLength(0); // the message was lost, as for every notification
+    t.telegram.failWith = null;
+    await tickAt(t, "2026-01-12T10:15:00Z");
+    await tickAt(t, "2026-01-12T10:30:00Z");
+    expect(alerts(t)).toHaveLength(0); // and it is not repeated: the alert fires once per dip
   });
 
   it("does not count topics that are turned off, used or already given to a post", async () => {

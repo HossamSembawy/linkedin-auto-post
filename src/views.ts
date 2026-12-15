@@ -1,7 +1,7 @@
 import { formatCairoSlot } from "./cairo-time";
 import { linkedinPostUrl } from "./linkedin";
 import { splitPreview } from "./preview";
-import type { TopicRow } from "./topics";
+import { LOW_TOPIC_THRESHOLD, type TopicRow } from "./topics";
 import { MAX_SAMPLES, MIN_SAMPLES, type DraftingProfile } from "./settings";
 import { EDITABLE_STATES, type PublishedPost, type QueueItem } from "./slots";
 
@@ -219,7 +219,7 @@ export function topicsPage(opts: { topics: TopicRow[] }): string {
       return `<article class="topic slot" data-topic="${t.id}" data-status="${t.status}">
 <p class="meta"><span class="state">${escapeHtml(TOPIC_LABEL[t.status])}</span></p>
 ${t.status === "used" ? `<p>${escapeHtml(t.text)}</p>` : edit}
-<div class="actions">${t.status === "used" ? "" : post("toggle", t.status === "off" ? "Turn on" : "Turn off")}${post("delete", "Delete")}</div>
+<div class="actions">${t.status === "used" ? "" : post("toggle", t.status === "off" ? "Turn on" : "Turn off") + post("delete", "Delete")}</div>
 </article>`;
     })
     .join("\n");
@@ -228,7 +228,7 @@ ${t.status === "used" ? `<p>${escapeHtml(t.text)}</p>` : edit}
     `<main>
 ${nav}
 <h1>Topics</h1>
-<p class="meta">${unused} unused. Posts are drafted from unused topics only; you get a Telegram alert when fewer than 10 remain.</p>
+<p class="meta">${unused} unused. Posts are drafted from unused topics only; you get a Telegram alert when fewer than ${LOW_TOPIC_THRESHOLD} remain.</p>
 <form method="post" action="/dashboard/topics">
 <label for="new-topic">Add a topic</label>
 <input type="text" id="new-topic" name="text" required>
