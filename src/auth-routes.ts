@@ -80,6 +80,8 @@ export function authRoutes(deps: AppDeps): Router {
       return;
     }
     if (login.memberId !== config.ownerLinkedinSub) {
+      // Lets the owner find their own member ID in the logs during first-time setup (it is not a secret).
+      console.log(`rejected LinkedIn sign-in from member ID ${login.memberId}; set OWNER_LINKEDIN_SUB to it if that is you`);
       res.status(403).type("text").send("This LinkedIn account is not allowed to use this app.");
       return;
     }

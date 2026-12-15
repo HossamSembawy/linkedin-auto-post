@@ -12,7 +12,10 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "demo": "tsx scripts/demo.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "setup": "bash scripts/setup-wizard.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
