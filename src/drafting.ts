@@ -22,7 +22,7 @@ export async function draftCheckedPost(
     const text = await llm.draftTopicPost({ ...input, feedback });
     reasons = checkPostRules(text, "topic");
     if (reasons.length === 0) {
-      const verdict = await llm.reviewPost({ text, topic: input.topic });
+      const verdict = await llm.reviewPost({ text, topic: input.topic, profile: input.profile });
       if (verdict.pass) return { ok: true, text };
       reasons = verdict.reasons;
     }

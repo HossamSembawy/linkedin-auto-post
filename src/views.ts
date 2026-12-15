@@ -1,7 +1,7 @@
 import { formatCairoSlot } from "./cairo-time";
 import { linkedinPostUrl } from "./linkedin";
 import { splitPreview } from "./preview";
-import { MAX_SAMPLES, type DraftingProfile } from "./settings";
+import { MAX_SAMPLES, MIN_SAMPLES, type DraftingProfile } from "./settings";
 import { EDITABLE_STATES, type PublishedPost, type QueueItem } from "./slots";
 
 const escapeHtml = (text: string) =>
@@ -190,7 +190,7 @@ ${errors}
 <label for="keywords">Keywords recruiters search for (separated by commas)</label>
 <input type="text" id="keywords" name="keywords" value="${escapeHtml(profile.keywords.join(", "))}" required>
 <h2>Writing samples</h2>
-<p class="meta">3 to 5 posts you wrote yourself, so drafts sound like you. Leave extra boxes empty.</p>
+<p class="meta">${MIN_SAMPLES} to ${MAX_SAMPLES} posts you wrote yourself, so drafts sound like you. Leave extra boxes empty.</p>
 ${boxes}
 <div class="actions"><button type="submit">Save</button></div>
 </form>

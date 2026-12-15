@@ -42,7 +42,7 @@ afterEach(async () => {
 async function review(replyText: string) {
   const fake = (open = await startFakeClaude(replyText));
   const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
-  return { fake, result: llm.reviewPost({ text: "A post", topic: "Indexes" }) };
+  return { fake, result: llm.reviewPost({ text: "A post", topic: "Indexes", profile: DEFAULT_PROFILE }) };
 }
 
 describe("the Claude adapter's safety review", () => {

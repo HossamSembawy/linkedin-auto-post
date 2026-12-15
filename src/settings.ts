@@ -36,20 +36,25 @@ export async function loadProfile(db: Db): Promise<DraftingProfile> {
 }
 
 export async function saveProfile(db: Db, profile: DraftingProfile): Promise<void> {
-  const row = { writingSamples: profile.writingSamples, targetRole: { role: profile.role, location: profile.location, keywords: profile.keywords } };
+  const { writingSamples, ...targetRole } = profile;
+  const row = { writingSamples, targetRole };
   await db.insert(settings).values({ id: ROW_ID, ...row }).onConflictDoUpdate({ target: settings.id, set: row });
 }
 
-export type ParsedProfile = { ok: true; profile: DraftingProfile } | { ok: false; errors: string[] };
+export type ParsedProfile =
+  | { ok: true; profile: DraftingProfile }
+  /** `typed` is what the owner entered, lenient and unvalidated, to show back on the form. */
+  | { ok: false; errors: string[]; typed: DraftingProfile };
 
 /** Validate the settings form: blank sample boxes are ignored, keywords are comma-separated. */
 export function parseProfileForm(body: Record<string, unknown>): ParsedProfile {
   const text = (value: unknown) => (typeof value === "string" ? value.replace(/\r\n/g, "\n").trim() : "");
   const rawSamples = Array.isArray(body.samples) ? body.samples : body.samples === undefined ? [] : [body.samples];
   const writingSamples = rawSamples.map(text).filter(Boolean);
-  const role = text(body.role);
-  const location = text(body.location);
-  const keywords = text(body.keywords)
+  const oneLine = (value: unknown) => text(value).replace(/\s+/g, " "); // these go into the prompt: no line breaks
+  const role = oneLine(body.role);
+  const location = oneLine(body.location);
+  const keywords = oneLine(body.keywords)
     .split(",")
     .map((k) => k.trim())
     .filter(Boolean);
@@ -66,5 +71,6 @@ export function parseProfileForm(body: Record<string, unknown>): ParsedProfile {
   if (keywords.length < 1 || keywords.length > MAX_KEYWORDS) {
     errors.push(`Give 1 to ${MAX_KEYWORDS} keywords, separated by commas.`);
   }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, profile: { role, location, keywords, writingSamples } };
+  const profile = { role, location, keywords, writingSamples };
+  return errors.length > 0 ? { ok: false, errors, typed: profile } : { ok: true, profile };
 }

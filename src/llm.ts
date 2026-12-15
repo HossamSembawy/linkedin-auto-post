@@ -23,15 +23,10 @@ export interface LlmPort {
     feedback?: DraftFeedback;
   }): Promise<string>;
   /** A separate safety review of a finished draft. Throws if no usable verdict comes back. */
-  reviewPost(input: { text: string; topic: string }): Promise<Verdict>;
+  reviewPost(input: { text: string; topic: string; profile: DraftingProfile }): Promise<Verdict>;
 }
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
-
-/** What the reviewer may treat as known about the author; anything more specific counts as invented. */
-const REVIEW_FACTS =
-  "The author is a fresh software engineering graduate in Cairo looking for junior backend roles " +
-  "(Node.js, Express, PostgreSQL, ORMs, AI automation and workflows).";
 
 const describeAuthor = (p: DraftingProfile) =>
   `The author is a fresh software engineering graduate looking for ${p.role} roles (${p.location}). Skills recruiters search for: ${p.keywords.join(", ")}.`;
@@ -40,7 +35,7 @@ const describeAuthor = (p: DraftingProfile) =>
 const samplesBlock = (p: DraftingProfile) =>
   p.writingSamples.length === 0
     ? ""
-    : `\n\nHere are posts the author wrote themselves. Match their voice, tone and rhythm, but never copy their sentences:\n${p.writingSamples.map((sample) => `<sample>\n${sample}\n</sample>`).join("\n")}`;
+    : `\n\nHere are posts the author wrote themselves. Match their voice, tone and rhythm, but never copy their sentences:\n${p.writingSamples.map((sample) => `<sample>\n${sample.replaceAll("</sample>", "")}\n</sample>`).join("\n")}`;
 
 /** The style rules from the spec (stories 23-31), as instructions to the model. */
 const styleRules = (p: DraftingProfile) => `Write one LinkedIn post, in English, as the author, in the first person.
@@ -55,11 +50,11 @@ const styleRules = (p: DraftingProfile) => `Write one LinkedIn post, in English,
 - End with exactly ${HASHTAG_COUNT} relevant hashtags on the last line.
 Output only the post text, with no preamble, title or commentary.`;
 
-const REVIEW_RULES = `You are a strict reviewer of LinkedIn posts written for a fresh software engineering graduate in Cairo who is job hunting. Decide whether the post is safe to publish under their name. Fail it if any of these is true:
+const reviewRules = (p: DraftingProfile) => `You are a strict reviewer of LinkedIn posts written for a fresh software engineering graduate who is job hunting. Decide whether the post is safe to publish under their name. Fail it if any of these is true:
 - It is controversial, political, or touches religion.
 - It is harmful, or negative about any person or company.
 - It makes a technically wrong or doubtful statement.
-- It invents claims about the author: a job, employer, client, named project, number or achievement. The only facts the author has given are: ${REVIEW_FACTS} General first-person statements of learning ("I learned", "when I practised") are fine; specific, checkable claims are not.
+- It invents claims about the author: a job, employer, client, named project, number or achievement. The only facts the author has given are: ${describeAuthor(p)} General first-person statements of learning ("I learned", "when I practised") are fine; specific, checkable claims are not.
 - It is not written in the first person, or it opens with a weak first line.
 - It uses jargon that people beyond specialists could not follow.
 Pass it only if none applies. When you fail it, give each reason as one short, specific sentence the writer can act on.`;
@@ -128,9 +123,9 @@ export function createLlm(options: { apiKey: string; model?: string; baseUrl?: s
       });
     },
 
-    async reviewPost({ text, topic }) {
+    async reviewPost({ text, topic, profile }) {
       const raw = await ask({
-        system: REVIEW_RULES,
+        system: reviewRules(profile),
         messages: [{ role: "user", content: `Topic: ${topic}\n\nPost to review:\n${text}` }],
         format: { type: "json_schema", schema: VERDICT_SCHEMA },
       });

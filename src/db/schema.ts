@@ -1,3 +1,4 @@
+import type { TargetRole } from "../settings";
 import { boolean, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /** One row per job key that has been claimed; the primary key is the run-once guarantee. */
@@ -67,5 +68,5 @@ export const slots = pgTable(
 export const settings = pgTable("settings", {
   id: integer("id").primaryKey(),
   writingSamples: jsonb("writing_samples").$type<string[]>().notNull(),
-  targetRole: jsonb("target_role").$type<{ role: string; location: string; keywords: string[] }>().notNull(),
+  targetRole: jsonb("target_role").$type<TargetRole>().notNull(),
 });
