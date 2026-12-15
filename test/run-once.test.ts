@@ -1,9 +1,5 @@
-import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { buildTestApp, TICK_SECRET } from "./helpers/harness";
-
-const tick = (app: Parameters<typeof request>[0]) =>
-  request(app).post("/cron/tick").set("x-cron-secret", TICK_SECRET);
+import { buildTestApp, tick } from "./helpers/harness";
 
 describe("job run-once guarantee", () => {
   it("runs a job once when ticked repeatedly", async () => {

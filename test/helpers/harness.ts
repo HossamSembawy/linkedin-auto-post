@@ -1,3 +1,4 @@
+import request from "supertest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -30,3 +31,9 @@ export async function buildTestApp(opts: { jobs?: JobSource[]; startAt?: string 
   });
   return { ...built, clock };
 }
+
+/** POST /cron/tick with the correct secret by default; pass null to omit the header. */
+export const tick = (app: Parameters<typeof request>[0], secret: string | null = TICK_SECRET) => {
+  const req = request(app).post("/cron/tick");
+  return secret === null ? req : req.set("x-cron-secret", secret);
+};
