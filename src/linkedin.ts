@@ -132,7 +132,7 @@ export function createLinkedIn(credentials: {
             commentary: escapeLittleText(text),
             visibility: "PUBLIC",
             distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
-            ...(image && imageUrn ? { content: { media: { id: imageUrn, altText: image.altText } } } : {}),
+            ...(image ? { content: { media: { id: imageUrn!, altText: image.altText } } } : {}),
             lifecycleState: "PUBLISHED",
             isReshareDisabledByAuthor: false,
           }),
@@ -184,10 +184,12 @@ async function uploadImage(opts: {
   );
   if (!init.ok) throw failed("initialize", `status ${init.status}`);
   const { value } = (await init.json().catch(() => ({}))) as { value?: { uploadUrl?: string; image?: string } };
-  if (!value?.uploadUrl || !value.image) throw failed("initialize", "no upload URL in the answer");
+  const uploadUrl = value?.uploadUrl;
+  const imageUrn = value?.image;
+  if (!uploadUrl || !imageUrn) throw failed("initialize", "no upload URL in the answer");
 
   const upload = await call("upload", () =>
-    fetch(value.uploadUrl!, {
+    fetch(uploadUrl, {
       method: "PUT",
       headers: { authorization: `Bearer ${opts.accessToken}` },
       body: new Uint8Array(opts.png),
@@ -195,5 +197,5 @@ async function uploadImage(opts: {
     }),
   );
   if (upload.status !== 200 && upload.status !== 201) throw failed("upload", `status ${upload.status}`);
-  return value.image;
+  return imageUrn;
 }

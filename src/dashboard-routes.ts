@@ -2,7 +2,7 @@ import express, { Router, type Request, type Response } from "express";
 import type { AppDeps } from "./app";
 import { DAY_MS } from "./clock";
 import type { SessionPayload } from "./auth-routes";
-import { CARD_TEMPLATES, type CardTemplate } from "./card";
+import { CARD_TEMPLATES, isCardTemplate } from "./card";
 import { editableSlot, editDraft, regenerateCard, regenerateDraft, swapTopic, type EditResult } from "./editing";
 import { approveSlot, getCard, getSlot, listPublished, listQueue, skipSlot, unapproveSlot } from "./slots";
 import { loadTokenStatus } from "./token-store";
@@ -117,12 +117,12 @@ export function dashboardRoutes(deps: AppDeps): Router {
   router.post("/dashboard/slots/:id/card", express.urlencoded({ extended: false, limit: "1kb" }), async (req, res) => {
     const id = idParam(req);
     const asked = typeof req.body?.template === "string" ? req.body.template : undefined;
-    if (asked !== undefined && !(CARD_TEMPLATES as readonly string[]).includes(asked)) {
+    if (asked !== undefined && !isCardTemplate(asked)) {
       res.status(422).type("html").send(messagePage("Not changed", [`Unknown card type. Choose one of: ${CARD_TEMPLATES.join(", ")}.`]));
       return;
     }
     await attempt(res, async () =>
-      id === null ? { status: "conflict" } : regenerateCard(deps.db, deps.adapters.llm, id, deps.clock, asked as CardTemplate | undefined),
+      id === null ? { status: "conflict" } : regenerateCard(deps.db, deps.adapters.llm, id, deps.clock, asked),
     );
   });
 

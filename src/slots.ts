@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import { DAY_MS } from "./clock";
 import type { Db } from "./db";
-import type { CardContent } from "./card";
+import type { CardContent, MadeCard } from "./card";
 import { slots, topics, type SlotKind, type SlotState } from "./db/schema";
 
 export interface NewSlot {
@@ -143,7 +143,7 @@ export async function replaceDraft(
   db: Db,
   id: number,
   now: Date,
-  change: { draftText: string; topicId?: number; card?: { content: CardContent; png: Buffer } },
+  change: { draftText: string; topicId?: number; card?: MadeCard },
 ): Promise<boolean> {
   const { card, ...rest } = change;
   const done = await db
@@ -155,7 +155,7 @@ export async function replaceDraft(
 }
 
 /** Replace only the card, with the same rules and the same return to awaiting approval as a new draft. */
-export async function replaceCard(db: Db, id: number, now: Date, card: { content: CardContent; png: Buffer }): Promise<boolean> {
+export async function replaceCard(db: Db, id: number, now: Date, card: MadeCard): Promise<boolean> {
   const done = await db
     .update(slots)
     .set({ cardContent: card.content, cardImage: card.png, state: "awaiting_approval" })

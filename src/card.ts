@@ -16,15 +16,40 @@ export type CardContent =
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 627; // LinkedIn's recommended 1.91:1 link-image size
 
-const LIMITS = { headline: 160, title: 60, codeLines: 10, codeLineChars: 60, stepMin: 2, stepMax: 5, stepChars: 28, altText: 300 };
+/** What fits on a 1200x627 card at a readable size; the prompt to the LLM is built from these. */
+export const CARD_LIMITS = { headline: 160, title: 32, codeLines: 8, codeLineChars: 40, stepMin: 2, stepMax: 4, stepChars: 22, altText: 300 };
+const LIMITS = CARD_LIMITS;
+
+export const isCardTemplate = (value: unknown): value is CardTemplate =>
+  typeof value === "string" && (CARD_TEMPLATES as readonly string[]).includes(value);
+
+// The bundled fonts cover Latin text only; anything else would be drawn as an empty box.
+const REPLACEMENTS: [RegExp, string][] = [
+  [/\u2192|\u21d2/g, "->"],
+  [/\u2190/g, "<-"],
+  [/\u2265/g, ">="],
+  [/\u2264/g, "<="],
+  [/\u2260/g, "!="],
+  [/\u2026/g, "..."],
+  [/[\u2018\u2019]/g, "'"],
+  [/[\u201c\u201d]/g, '"'],
+  [/[\u2013\u2014]/g, "-"],
+];
+const DRAWABLE = /^[\n\x20-\x7e\u00a0-\u00ff]*$/;
+const drawable = (text: string, what: string) => {
+  const clean = REPLACEMENTS.reduce((t, [from, to]) => t.replace(from, to), text);
+  if (!DRAWABLE.test(clean)) throw new Error(`Card ${what} has characters the card font cannot draw`);
+  return clean;
+};
 
 /** Check LLM output against what a card can show; throws a readable error if it can't be drawn. */
 export function validateCard(raw: unknown): CardContent {
   const card = (raw ?? {}) as Record<string, unknown>;
   const str = (value: unknown, name: string, max: number) => {
     if (typeof value !== "string" || !value.trim()) throw new Error(`Card ${name} is missing`);
-    if (value.trim().length > max) throw new Error(`Card ${name} is longer than ${max} characters`);
-    return value.trim();
+    const text = drawable(value.trim(), name);
+    if (text.length > max) throw new Error(`Card ${name} is longer than ${max} characters`);
+    return text;
   };
   const altText = str(card.altText, "alt text", LIMITS.altText);
   switch (card.template) {
@@ -77,7 +102,7 @@ const frame = (label: string, body: unknown) =>
     [
       el("div", { display: "flex", alignItems: "center", gap: 16 }, [
         el("div", { width: 12, height: 36, background: COLORS.accent, borderRadius: 4 }),
-        el("div", { fontSize: 28, fontWeight: 700, letterSpacing: 3, color: COLORS.muted }, label),
+        el("div", { display: "flex", maxWidth: CONTENT_WIDTH - 28, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 28, fontWeight: 700, letterSpacing: 3, color: COLORS.muted }, label),
       ]),
       el("div", { display: "flex", flexDirection: "column", flexGrow: 1, justifyContent: "center", width: CONTENT_WIDTH }, body),
     ],
@@ -88,13 +113,13 @@ function layout(card: CardContent) {
     case "takeaway":
       return frame(
         "KEY TAKEAWAY",
-        el("div", { display: "flex", width: CONTENT_WIDTH, fontSize: card.headline.length > 90 ? 52 : 68, fontWeight: 700, lineHeight: 1.2 }, card.headline),
+        el("div", { display: "flex", width: CONTENT_WIDTH, wordBreak: "break-word", fontSize: card.headline.length > 90 ? 52 : 68, fontWeight: 700, lineHeight: 1.2 }, card.headline),
       );
     case "code":
       return frame(card.title.toUpperCase(), [
         el(
           "div",
-          { display: "flex", width: CONTENT_WIDTH, background: COLORS.panel, borderRadius: 16, padding: "36px 44px", fontFamily: "Mono", fontSize: 34, lineHeight: 1.45, whiteSpace: "pre", color: "#d6e6f7" },
+          { display: "flex", boxSizing: "border-box", width: CONTENT_WIDTH, background: COLORS.panel, borderRadius: 16, padding: "36px 44px", fontFamily: "Mono", fontSize: 30, lineHeight: 1.45, whiteSpace: "pre", color: "#d6e6f7" },
           card.code,
         ),
       ]);
@@ -105,7 +130,7 @@ function layout(card: CardContent) {
         parts.push(
           el(
             "div",
-            { display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", background: COLORS.panel, border: `3px solid ${COLORS.accent}`, borderRadius: 16, padding: "28px 22px", fontSize: 32, fontWeight: 700, flexGrow: 1, flexBasis: 0 },
+            { display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", background: COLORS.panel, border: `3px solid ${COLORS.accent}`, borderRadius: 16, padding: "28px 18px", fontSize: 30, fontWeight: 700, flexGrow: 1, flexBasis: 0, wordBreak: "break-word" },
             step,
           ),
         );

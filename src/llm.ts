@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { CARD_TEMPLATES, validateCard, type CardContent, type CardTemplate } from "./card";
+import { CARD_LIMITS as L, CARD_TEMPLATES, validateCard, type CardContent, type CardTemplate } from "./card";
 import type { DraftingProfile } from "./settings";
 import { BANNED_PHRASES, HASHTAG_COUNT, MAX_WORDS, MIN_WORDS } from "./post-rules";
 
@@ -63,10 +63,10 @@ const reviewRules = (p: DraftingProfile) => `You are a strict reviewer of Linked
 Pass it only if none applies. When you fail it, give each reason as one short, specific sentence the writer can act on.`;
 
 const CARD_RULES = `You design a simple image card to go with a LinkedIn post, from the post's own content. Choose the template that fits:
-- "takeaway": one key sentence the post teaches (headline, at most 160 characters).
-- "code": a short, correct code snippet from the post (title up to 60 characters; at most 10 lines of at most 60 characters). Only if the post is about code.
-- "diagram": a simple left-to-right flow of 2 to 5 short steps (each at most 28 characters) with a title up to 60 characters.
-Use only what the post says. Never invent facts, numbers or claims. Write alt text (one sentence, at most 300 characters) describing what the card shows for a screen reader.
+- "takeaway": one key sentence the post teaches (headline, at most ${L.headline} characters).
+- "code": a short, correct code snippet from the post (title up to ${L.title} characters; at most ${L.codeLines} lines of at most ${L.codeLineChars} characters). Only if the post is about code.
+- "diagram": a simple left-to-right flow of ${L.stepMin} to ${L.stepMax} short steps (each at most ${L.stepChars} characters) with a title up to ${L.title} characters.
+Use plain ASCII text only (no arrows, emoji or symbols). Use only what the post says. Never invent facts, numbers or claims. Write alt text (one sentence, at most ${L.altText} characters) describing what the card shows for a screen reader.
 Fill every field of the answer; use an empty string or empty list for fields the chosen template does not use.`;
 
 const CARD_SCHEMA = {

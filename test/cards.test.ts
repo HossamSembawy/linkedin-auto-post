@@ -1,6 +1,6 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { CARD_TEMPLATES, renderCard, type CardContent } from "../src/card";
+import { CARD_LIMITS, CARD_TEMPLATES, renderCard, type CardContent } from "../src/card";
 import { queueAt, startAt, tickAt, validPost } from "./helpers/harness";
 
 const FRIDAY = "2026-01-16T16:00:00Z";
@@ -25,6 +25,13 @@ describe("the card renderer", () => {
     const png = await renderCard(samples[template]);
     expect(isPng(png)).toBe(true);
     expect(size(png)).toEqual({ width: 1200, height: 627 });
+  });
+
+  it("fits the largest code and diagram the limits allow inside the frame", async () => {
+    const code = Array.from({ length: CARD_LIMITS.codeLines }, () => "x".repeat(CARD_LIMITS.codeLineChars)).join("\n");
+    const steps = Array.from({ length: CARD_LIMITS.stepMax }, () => "W".repeat(CARD_LIMITS.stepChars));
+    expect(isPng(await renderCard({ template: "code", title: "W".repeat(CARD_LIMITS.title), code, altText: "a" }))).toBe(true);
+    expect(isPng(await renderCard({ template: "diagram", title: "W".repeat(CARD_LIMITS.title), steps, altText: "a" }))).toBe(true);
   });
 
   it("copes with long text and non-Latin characters without failing", async () => {
@@ -75,13 +82,20 @@ describe("a drafted topic post", () => {
     await request(t.app).get(`/dashboard/slots/${t.sunday}/card.png`).expect(302).expect("location", "/login");
   });
 
-  it("is skipped with the reason when its card cannot be made", async () => {
+  it("keeps a good draft when only its card cannot be made, tells the owner, and lets them make one", async () => {
     const t = await startAt(FRIDAY);
     t.llm.failCardWith = new Error("card model unavailable");
     await tickAt(t, FRIDAY);
     const html = await queueAt(t.agent);
-    expect(html.match(/>skipped</g)).toHaveLength(2);
-    expect(html).toContain("Drafting failed: card model unavailable");
+    expect(html.match(/>awaiting approval</g)).toHaveLength(2);
+    expect(html).not.toContain("card.png");
+    expect(html).toContain("Make card");
+    expect(t.telegram.sent.filter((m) => m.includes("image card could not be made"))).toHaveLength(2);
+
+    t.llm.failCardWith = null;
+    const id = Number(html.match(/data-slot="(\d+)"/)![1]);
+    await t.agent.post(`/dashboard/slots/${id}/card`).expect(302);
+    expect(card(await queueAt(t.agent), id)).toContain("card.png");
   });
 });
 

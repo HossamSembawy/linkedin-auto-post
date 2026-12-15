@@ -74,8 +74,18 @@ export async function draftWeek(db: Db, llm: LlmPort, notifier: Notifier, sunday
         await notifier.draftingFailed(slot.scheduledAt, reason);
         continue;
       }
-      const card = await makeCard(llm, { postText: draft.text, topic: topic.text });
-      await updateSlot(db, slot.id, { state: "awaiting_approval", draftText: draft.text, cardContent: card.content, cardImage: card.png });
+      // A card that cannot be made must not throw away a draft that passed every check:
+      // the owner is told, and can make the card from the queue.
+      const card = await makeCard(llm, { postText: draft.text, topic: topic.text }).catch(async (err: unknown) => {
+        console.error(`card for slot ${slot.id} failed`, err);
+        await notifier.cardFailed(slot.scheduledAt, err instanceof Error ? err.message : String(err));
+        return null;
+      });
+      await updateSlot(db, slot.id, {
+        state: "awaiting_approval",
+        draftText: draft.text,
+        ...(card ? { cardContent: card.content, cardImage: card.png } : {}),
+      });
       drafted++;
     } catch (err) {
       console.error(`drafting slot ${slot.id} failed`, err);

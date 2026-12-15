@@ -117,6 +117,18 @@ describe("the Claude adapter's card request", () => {
     await expect(llm.draftCard({ postText: "A post", topic: "Indexes" })).rejects.toThrow(/longer than 160/);
   });
 
+  it("turns arrows and curly quotes into plain text the card font can draw, and refuses what it cannot draw", async () => {
+    const fake = (open = await reply({ template: "diagram", headline: "", title: "Flow \u2192 done", code: "", steps: ["A \u2192 B", "It\u2019s C"], altText: "alt" }));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    const card = await llm.draftCard({ postText: "A post", topic: "Indexes" });
+    expect(card).toMatchObject({ title: "Flow -> done", steps: ["A -> B", "It's C"] });
+
+    await open.close();
+    const arabic = (open = await reply({ template: "takeaway", headline: "\u0645\u0631\u062d\u0628\u0627", title: "", code: "", steps: [], altText: "alt" }));
+    const llm2 = createLlm({ apiKey: "key", baseUrl: arabic.url });
+    await expect(llm2.draftCard({ postText: "A post", topic: "Indexes" })).rejects.toThrow(/cannot draw/);
+  });
+
   it("rejects a card of a different type than the one asked for", async () => {
     const fake = (open = await reply({ template: "takeaway", headline: "Short", title: "", code: "", steps: [], altText: "alt" }));
     const llm = createLlm({ apiKey: "key", baseUrl: fake.url });

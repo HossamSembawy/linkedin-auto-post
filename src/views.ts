@@ -1,7 +1,7 @@
 import { formatCairoSlot } from "./cairo-time";
 import { linkedinPostUrl } from "./linkedin";
 import { splitPreview } from "./preview";
-import { CARD_TEMPLATES } from "./card";
+import { CARD_TEMPLATES, type CardTemplate } from "./card";
 import { LOW_TOPIC_THRESHOLD, type TopicRow } from "./topics";
 import { MAX_SAMPLES, MIN_SAMPLES, type DraftingProfile } from "./settings";
 import { EDITABLE_STATES, type PublishedPost, type QueueItem } from "./slots";
@@ -90,11 +90,11 @@ function slotCard(item: QueueItem): string {
   const cardImg = item.cardContent
     ? `<img class="card" src="/dashboard/slots/${item.id}/card.png" alt="${escapeHtml(item.cardContent.altText)}" data-card-template="${item.cardContent.template}" width="600">`
     : "";
-  const cardForm = (label: string, template?: string) =>
+  const cardForm = (label: string, template?: CardTemplate) =>
     `<form method="post" action="/dashboard/slots/${item.id}/card">${template ? `<input type="hidden" name="template" value="${template}">` : ""}<button type="submit" class="secondary">${label}</button></form>`;
   const cardActions =
-    hasDraft && item.cardContent
-      ? cardForm("New card") +
+    hasDraft && item.kind === "topic"
+      ? cardForm(item.cardContent ? "New card" : "Make card") +
         CARD_TEMPLATES.filter((t) => t !== item.cardContent?.template).map((t) => cardForm(`Card: ${t}`, t)).join("")
       : "";
   const actions = [

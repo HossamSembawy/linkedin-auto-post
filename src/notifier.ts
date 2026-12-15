@@ -48,6 +48,8 @@ export function createNotifier(telegram: TelegramPort, baseUrl: string) {
       send(`Could not draft the ${formatCairoSlot(scheduledAt)} post: ${clip(reason)}\n${dashboard}`),
     notPublished: (scheduledAt: Date, reason: string) =>
       send(`The ${formatCairoSlot(scheduledAt)} post was not published: ${clip(reason)}\n${dashboard}`),
+    cardFailed: (scheduledAt: Date, reason: string) =>
+      send(`The draft for ${formatCairoSlot(scheduledAt)} is ready, but its image card could not be made: ${clip(reason)}\nMake one from the queue: ${dashboard}`),
     published: (scheduledAt: Date, postId: string) =>
       send(`The ${formatCairoSlot(scheduledAt)} post is live: ${linkedinPostUrl(postId)}`),
     tokenRejected: (scheduledAt: Date) =>
