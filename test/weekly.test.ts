@@ -86,7 +86,7 @@ describe("Friday drafting", () => {
     const html = await queueAt(t, t.agent);
     expect(html.match(/awaiting approval/g)).toHaveLength(2);
     expect(html.match(/Draft about /g)).toHaveLength(2);
-    expect(html).toMatch(/hs\.dhikr[\s\S]*?planned/);
+    expect(html).toMatch(/<article[^>]*>(?:(?!<\/article>)[\s\S])*hs\.dhikr(?:(?!<\/article>)[\s\S])*>planned</);
     expect(t.llm.topics).toHaveLength(2);
   });
 
@@ -131,6 +131,28 @@ describe("Friday drafting", () => {
     }
     expect(t.llm.topics).toHaveLength(10);
     expect(new Set(t.llm.topics).size).toBe(10);
+  });
+
+  it("does not hand a topic whose draft just failed to the next slot", async () => {
+    const t = await startAt(FRIDAY_18_CAIRO);
+    t.llm.failNextWith = new Error("timeout");
+    await tickAt(t, FRIDAY_18_CAIRO);
+
+    expect(t.llm.topics).toHaveLength(2);
+    expect(new Set(t.llm.topics).size).toBe(2);
+    const html = await queueAt(t, t.agent);
+    expect(html.match(/>skipped</g)).toHaveLength(1);
+    expect(html.match(/awaiting approval/g)).toHaveLength(1);
+  });
+
+  it("asks for the open-to-work closing line on about one post in eight", async () => {
+    const t = await startAt(FRIDAY_18_CAIRO);
+    for (const friday of ["2026-01-16", "2026-01-23", "2026-01-30", "2026-02-06", "2026-02-13", "2026-02-20", "2026-02-27", "2026-03-06"]) {
+      await tickAt(t, `${friday}T16:00:00Z`);
+    }
+    // 8 weeks = 16 topic posts: 2 should carry the line, and the same run must decide the same way again.
+    expect(t.llm.topics).toHaveLength(16);
+    expect(t.llm.openToWork.filter(Boolean)).toHaveLength(2);
   });
 
   it("skips a slot whose drafting fails, and shows the reason in the queue", async () => {

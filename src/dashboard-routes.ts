@@ -1,11 +1,10 @@
 import { Router } from "express";
 import type { AppDeps } from "./app";
+import { DAY_MS } from "./clock";
 import type { SessionPayload } from "./auth-routes";
 import { listQueue } from "./slots";
 import { loadTokenExpiry } from "./token-store";
 import { dashboardPage } from "./views";
-
-const DAY_MS = 24 * 3600 * 1000;
 
 /** Owner-only pages. Mount after authRoutes, which guards everything under /dashboard. */
 export function dashboardRoutes(deps: AppDeps): Router {

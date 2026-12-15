@@ -1,8 +1,9 @@
 import type { Job, JobSource } from "./app";
 import { addDays, cairoLocalToInstant, toCairoLocal, type CalendarDay } from "./cairo-time";
+import { DAY_MS } from "./clock";
 import type { Db } from "./db";
 import type { LlmPort } from "./llm";
-import { insertSlots, pickTopic, plannedTopicSlots, updateSlot } from "./slots";
+import { insertSlots, pickTopic, plannedTopicSlotsBetween, updateSlot } from "./slots";
 
 /** Offsets from the week's Sunday: Sunday and Tuesday topic posts, Wednesday hs.dhikr. */
 const WEEK_PLAN = [
@@ -37,22 +38,38 @@ export async function planWeek(db: Db, sunday: CalendarDay): Promise<void> {
 }
 
 /**
- * Draft the week's planned topic slots. A claimed job is never retried, so each slot is settled
- * here: it ends awaiting approval or skipped with a reason, never left to be redone.
+ * About one post in eight closes with the open-to-work line: the Tuesday post of every fourth
+ * week. Decided from the slot's date alone, so it is stable across retries and restarts.
+ */
+export function wantsOpenToWorkLine(scheduledAt: Date): boolean {
+  const day = toCairoLocal(scheduledAt);
+  if (day.weekday !== 2) return false;
+  const daysSinceEpoch = Date.UTC(day.year, day.month - 1, day.day) / DAY_MS;
+  return Math.floor(daysSinceEpoch / 7) % 4 === 0;
+}
+
+/**
+ * Draft the week's planned topic slots. A claimed job is never retried, so every exit path
+ * settles each slot: it ends awaiting approval or skipped with a reason, never left behind.
  */
 export async function draftWeek(db: Db, llm: LlmPort, sunday: CalendarDay): Promise<void> {
   const weekStart = at(sunday, 0);
   const weekEnd = at(addDays(sunday, 7), 0);
+  const triedTopicIds: number[] = []; // a topic that just failed must not go to the next slot
 
-  for (const slot of await plannedTopicSlots(db, weekStart, weekEnd)) {
-    const topic = await pickTopic(db);
-    if (!topic) {
-      await updateSlot(db, slot.id, { state: "skipped", skipReason: "No unused topics left. Add more topics." });
-      continue;
-    }
-    await updateSlot(db, slot.id, { state: "drafting", topicId: topic.id });
+  for (const slot of await plannedTopicSlotsBetween(db, weekStart, weekEnd)) {
     try {
-      const draftText = await llm.draftTopicPost({ topic: topic.text });
+      const topic = await pickTopic(db, triedTopicIds);
+      if (!topic) {
+        await updateSlot(db, slot.id, { state: "skipped", skipReason: "No unused topics left. Add more topics." });
+        continue;
+      }
+      triedTopicIds.push(topic.id);
+      await updateSlot(db, slot.id, { state: "drafting", topicId: topic.id });
+      const draftText = await llm.draftTopicPost({
+        topic: topic.text,
+        openToWork: wantsOpenToWorkLine(slot.scheduledAt),
+      });
       await updateSlot(db, slot.id, { state: "awaiting_approval", draftText });
     } catch (err) {
       console.error(`drafting slot ${slot.id} failed`, err);

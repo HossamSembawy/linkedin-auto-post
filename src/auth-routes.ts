@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import type { AppDeps } from "./app";
+import { DAY_MS } from "./clock";
 import { parseCookies, sign, verify } from "./session";
 import { saveAccessToken } from "./token-store";
 import { loginPage } from "./views";
 
 const SESSION_COOKIE = "session";
 const STATE_COOKIE = "oauth_state";
-const SESSION_LIFETIME_MS = 7 * 24 * 3600 * 1000;
+const SESSION_LIFETIME_MS = 7 * DAY_MS;
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
 
 export interface SessionPayload {

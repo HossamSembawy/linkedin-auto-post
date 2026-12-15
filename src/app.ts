@@ -58,6 +58,7 @@ export function createApp(deps: AppDeps): { app: Express; settled: () => Promise
   const app = express();
   const pending = new Set<Promise<void>>();
 
+  // Order matters: authRoutes guards everything under /dashboard, so it must be mounted first.
   app.use(authRoutes(deps));
   app.use(dashboardRoutes(deps));
 

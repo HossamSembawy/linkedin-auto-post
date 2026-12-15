@@ -37,7 +37,11 @@ export function fakeLinkedIn(): LinkedInPort & { registerLogin(code: string, log
 export interface FakeLlm extends LlmPort {
   /** Topics it was asked to write about, in order. */
   topics: string[];
+  /** Whether each request asked for the open-to-work closing line, in order. */
+  openToWork: boolean[];
   failWith: Error | null;
+  /** Fails only the next request, then behaves normally again. */
+  failNextWith: Error | null;
   fixedText: string | null;
 }
 
@@ -45,10 +49,18 @@ export interface FakeLlm extends LlmPort {
 export function fakeLlm(): FakeLlm {
   const fake: FakeLlm = {
     topics: [],
+    openToWork: [],
     failWith: null,
+    failNextWith: null,
     fixedText: null,
-    draftTopicPost: async ({ topic }) => {
+    draftTopicPost: async ({ topic, openToWork }) => {
       fake.topics.push(topic);
+      fake.openToWork.push(openToWork);
+      if (fake.failNextWith) {
+        const err = fake.failNextWith;
+        fake.failNextWith = null;
+        throw err;
+      }
       if (fake.failWith) throw fake.failWith;
       return fake.fixedText ?? `Draft about ${topic}`;
     },

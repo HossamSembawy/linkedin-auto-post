@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 export interface LlmPort {
   /** Write one LinkedIn post about `topic`. Throws if no usable post comes back. */
-  draftTopicPost(input: { topic: string }): Promise<string>;
+  draftTopicPost(input: { topic: string; openToWork: boolean }): Promise<string>;
 }
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -24,19 +24,23 @@ const STYLE_RULES = `Write one LinkedIn post, in English, as the author, in the 
 - End with exactly three relevant hashtags on the last line.
 Output only the post text, with no preamble, title or commentary.`;
 
+/** Story 29: added to roughly one post in eight, so the posts don't look desperate. */
+const OPEN_TO_WORK_RULE =
+  "Before the hashtags, add one light closing line saying the author is open to junior backend roles in Cairo or remote. Keep it relaxed, not pleading.";
+
 export function createLlm(options: { apiKey: string; model?: string }): LlmPort {
-  const client = new Anthropic({ apiKey: options.apiKey });
+  const client = new Anthropic({ apiKey: options.apiKey, timeout: 90_000 });
   const model = options.model ?? DEFAULT_MODEL;
 
   return {
-    async draftTopicPost({ topic }) {
+    async draftTopicPost({ topic, openToWork }) {
       const response = await client.beta.messages.create({
         model,
         max_tokens: 4000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort: "medium" },
-        system: `${OWNER_PROFILE}\n\n${STYLE_RULES}`,
+        system: `${OWNER_PROFILE}\n\n${STYLE_RULES}${openToWork ? `\n${OPEN_TO_WORK_RULE}` : ""}`,
         messages: [{ role: "user", content: `Topic for this post: ${topic}` }],
       });
 
