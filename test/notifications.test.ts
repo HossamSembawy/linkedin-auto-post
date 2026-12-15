@@ -43,8 +43,9 @@ describe("drafting failures", () => {
     const t = await startAt(FRIDAY);
     await t.db.update(topics).set({ enabled: false });
     await tickAt(t, FRIDAY);
-    expect(t.telegram.sent).toHaveLength(2);
-    expect(t.telegram.sent[0]).toContain("No unused topics left");
+    const drafting = t.telegram.sent.filter((m) => m.includes("Could not draft"));
+    expect(drafting).toHaveLength(2);
+    expect(drafting[0]).toContain("No unused topics left");
   });
 });
 

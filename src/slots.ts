@@ -29,28 +29,28 @@ export async function plannedTopicSlotsBetween(db: Db, from: Date, to: Date) {
     .orderBy(asc(slots.scheduledAt));
 }
 
+/** A topic that can still be picked: enabled, never published, and not already given to a live slot. */
+export const unusedTopicFilter = (db: Db) =>
+  and(
+    eq(topics.enabled, true),
+    isNull(topics.usedAt),
+    notInArray(
+      topics.id,
+      db
+        .select({ id: slots.topicId })
+        .from(slots)
+        .where(and(isNotNull(slots.topicId), ne(slots.state, "skipped"))),
+    ),
+  );
+
 /**
- * Next enabled, never-published topic that isn't already assigned to a live slot.
- * `alsoExclude` lets a caller skip topics it has already tried in this run.
+ * Next unused topic. `alsoExclude` lets a caller skip topics it has already tried in this run.
  */
 export async function pickTopic(db: Db, alsoExclude: number[] = []) {
   const [topic] = await db
     .select()
     .from(topics)
-    .where(
-      and(
-        eq(topics.enabled, true),
-        isNull(topics.usedAt),
-        alsoExclude.length ? notInArray(topics.id, alsoExclude) : undefined,
-        notInArray(
-          topics.id,
-          db
-            .select({ id: slots.topicId })
-            .from(slots)
-            .where(and(isNotNull(slots.topicId), ne(slots.state, "skipped"))),
-        ),
-      ),
-    )
+    .where(and(unusedTopicFilter(db), alsoExclude.length ? notInArray(topics.id, alsoExclude) : undefined))
     // Rotate: topics given to fewer slots first, so skipped drafts don't make the same topic return at once.
     .orderBy(asc(sql`(select count(*) from ${slots} where ${slots.topicId} = ${topics.id})`), asc(topics.id))
     .limit(1);

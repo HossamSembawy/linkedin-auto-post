@@ -9,6 +9,7 @@ import { createLlm } from "./llm";
 import { createNotifier, notificationJobs } from "./notifier";
 import { createTelegram } from "./telegram";
 import { publishJobs } from "./publishing";
+import { topicAlertJobs } from "./topics";
 import { weeklyJobs } from "./weekly";
 import * as schema from "./db/schema";
 
@@ -47,6 +48,7 @@ const { app, settled } = createApp({
       ownerLinkedinSub: config.ownerLinkedinSub,
     }),
     notificationJobs({ db, notifier }),
+    topicAlertJobs({ db, notifier }),
   ],
 });
 

@@ -5,8 +5,9 @@ import type { SessionPayload } from "./auth-routes";
 import { editableSlot, editDraft, regenerateDraft, swapTopic, type EditResult } from "./editing";
 import { approveSlot, getSlot, listPublished, listQueue, skipSlot, unapproveSlot } from "./slots";
 import { loadTokenStatus } from "./token-store";
+import { addTopic, deleteTopic, editTopic, listTopics, toggleTopic, type TopicChange } from "./topics";
 import { loadProfile, parseProfileForm, saveProfile } from "./settings";
-import { dashboardPage, editPage, historyPage, messagePage, settingsPage } from "./views";
+import { dashboardPage, editPage, historyPage, messagePage, settingsPage, topicsPage } from "./views";
 
 /** Owner-only pages. Mount after authRoutes, which guards everything under /dashboard. */
 export function dashboardRoutes(deps: AppDeps): Router {
@@ -125,6 +126,31 @@ export function dashboardRoutes(deps: AppDeps): Router {
     }
     await saveProfile(deps.db, parsed.profile);
     res.redirect("/dashboard/settings?saved=1");
+  });
+
+  router.get("/dashboard/topics", async (_req, res) => {
+    res.type("html").send(topicsPage({ topics: await listTopics(deps.db) }));
+  });
+
+  const topicResult = (res: Response, result: TopicChange) => {
+    if (result.ok) res.redirect("/dashboard/topics");
+    else res.status(result.status).type("html").send(messagePage("Topic not changed", [result.message]));
+  };
+  const form = express.urlencoded({ extended: false, limit: "10kb" });
+  const textOf = (req: Request) => (typeof req.body?.text === "string" ? req.body.text : "");
+
+  router.post("/dashboard/topics", form, async (req, res) => topicResult(res, await addTopic(deps.db, textOf(req))));
+  router.post("/dashboard/topics/:id/edit", form, async (req, res) => {
+    const id = slotId(req);
+    topicResult(res, id === null ? { ok: false, status: 404, message: "No such topic." } : await editTopic(deps.db, id, textOf(req)));
+  });
+  router.post("/dashboard/topics/:id/toggle", async (req, res) => {
+    const id = slotId(req);
+    topicResult(res, id === null ? { ok: false, status: 404, message: "No such topic." } : await toggleTopic(deps.db, id));
+  });
+  router.post("/dashboard/topics/:id/delete", async (req, res) => {
+    const id = slotId(req);
+    topicResult(res, id === null ? { ok: false, status: 404, message: "No such topic." } : await deleteTopic(deps.db, id));
   });
 
   router.get("/dashboard/history", async (_req, res) => {

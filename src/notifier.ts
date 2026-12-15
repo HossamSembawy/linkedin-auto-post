@@ -52,6 +52,8 @@ export function createNotifier(telegram: TelegramPort, baseUrl: string) {
       send(`The ${formatCairoSlot(scheduledAt)} post is live: ${linkedinPostUrl(postId)}`),
     tokenRejected: (scheduledAt: Date) =>
       send(`LinkedIn rejected the token, so the ${formatCairoSlot(scheduledAt)} post was not published. Log in again: ${login}`),
+    lowTopics: (count: number) =>
+      send(`Only ${plural(count, "unused topic")} left. Add more before the drafts run dry: ${baseUrl}/dashboard/topics`),
     tokenExpiring: (daysLeft: number) =>
       send(`Your LinkedIn token expires in about ${plural(Math.ceil(daysLeft), "day")}. Log in again to keep posting: ${login}`),
   };

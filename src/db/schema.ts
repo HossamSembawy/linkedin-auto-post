@@ -70,3 +70,9 @@ export const settings = pgTable("settings", {
   writingSamples: jsonb("writing_samples").$type<string[]>().notNull(),
   targetRole: jsonb("target_role").$type<TargetRole>().notNull(),
 });
+
+/** Small key/value state the app keeps for itself, e.g. whether the low-topic alert has already fired. */
+export const appState = pgTable("app_state", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});

@@ -10,6 +10,7 @@ import type { DraftingProfile } from "../../src/settings";
 import type { DraftFeedback, LlmPort, Verdict } from "../../src/llm";
 import { createNotifier, notificationJobs, type TelegramPort } from "../../src/notifier";
 import { publishJobs } from "../../src/publishing";
+import { topicAlertJobs } from "../../src/topics";
 import { weeklyJobs } from "../../src/weekly";
 
 export const TICK_SECRET = "test-tick-secret";
@@ -175,6 +176,7 @@ export async function buildTestApp(
       weeklyJobs({ db, llm, notifier }),
       publishJobs({ db, linkedin, notifier, tokenEncryptionKey: TOKEN_KEY, ownerLinkedinSub: OWNER_SUB }),
       notificationJobs({ db, notifier }),
+      topicAlertJobs({ db, notifier }),
     ],
   });
   return { ...built, clock, linkedin, llm, telegram, db };

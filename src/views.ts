@@ -1,6 +1,7 @@
 import { formatCairoSlot } from "./cairo-time";
 import { linkedinPostUrl } from "./linkedin";
 import { splitPreview } from "./preview";
+import type { TopicRow } from "./topics";
 import { MAX_SAMPLES, MIN_SAMPLES, type DraftingProfile } from "./settings";
 import { EDITABLE_STATES, type PublishedPost, type QueueItem } from "./slots";
 
@@ -60,7 +61,7 @@ function tokenStatus(daysLeft: number | null, rejected: boolean): string {
   return `Token: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`;
 }
 
-const nav = `<p class="nav"><a href="/dashboard">Queue</a> &middot; <a href="/dashboard/history">History</a> &middot; <a href="/dashboard/settings">Settings</a></p>`;
+const nav = `<p class="nav"><a href="/dashboard">Queue</a> &middot; <a href="/dashboard/history">History</a> &middot; <a href="/dashboard/topics">Topics</a> &middot; <a href="/dashboard/settings">Settings</a></p>`;
 
 const stateLabel = (state: string) => state.replace(/_/g, " ");
 
@@ -194,6 +195,46 @@ ${errors}
 ${boxes}
 <div class="actions"><button type="submit">Save</button></div>
 </form>
+</main>`,
+  );
+}
+
+const TOPIC_LABEL: Record<TopicRow["status"], string> = {
+  unused: "unused",
+  "in-use": "given to a post",
+  used: "published",
+  off: "turned off",
+};
+
+export function topicsPage(opts: { topics: TopicRow[] }): string {
+  const unused = opts.topics.filter((t) => t.status === "unused").length;
+  const rows = opts.topics
+    .map((t) => {
+      const post = (name: string, label: string) =>
+        `<form method="post" action="/dashboard/topics/${t.id}/${name}"><button type="submit" class="secondary">${label}</button></form>`;
+      const edit =
+        t.status === "used"
+          ? ""
+          : `<form method="post" action="/dashboard/topics/${t.id}/edit"><input type="text" name="text" value="${escapeHtml(t.text)}" aria-label="Topic text" required><button type="submit" class="secondary">Save</button></form>`;
+      return `<article class="topic slot" data-topic="${t.id}" data-status="${t.status}">
+<p class="meta"><span class="state">${escapeHtml(TOPIC_LABEL[t.status])}</span></p>
+${t.status === "used" ? `<p>${escapeHtml(t.text)}</p>` : edit}
+<div class="actions">${t.status === "used" ? "" : post("toggle", t.status === "off" ? "Turn on" : "Turn off")}${post("delete", "Delete")}</div>
+</article>`;
+    })
+    .join("\n");
+  return page(
+    "Topics",
+    `<main>
+${nav}
+<h1>Topics</h1>
+<p class="meta">${unused} unused. Posts are drafted from unused topics only; you get a Telegram alert when fewer than 10 remain.</p>
+<form method="post" action="/dashboard/topics">
+<label for="new-topic">Add a topic</label>
+<input type="text" id="new-topic" name="text" required>
+<div class="actions"><button type="submit">Add</button></div>
+</form>
+${rows}
 </main>`,
   );
 }
