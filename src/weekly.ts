@@ -1,10 +1,10 @@
 import type { Job, JobSource } from "./app";
 import { addDays, cairoLocalToInstant, toCairoLocal, type CalendarDay } from "./cairo-time";
-import { DAY_MS } from "./clock";
 import type { Db } from "./db";
+import { draftCheckedPost, MAX_REWRITES } from "./drafting";
 import type { LlmPort } from "./llm";
 import type { Notifier } from "./notifier";
-import { insertSlots, pickTopic, plannedTopicSlotsBetween, updateSlot } from "./slots";
+import { insertSlots, pickTopic, plannedTopicSlotsBetween, postsBefore, updateSlot } from "./slots";
 
 /** Offsets from the week's Sunday: Sunday and Tuesday topic posts, Wednesday hs.dhikr. */
 const WEEK_PLAN = [
@@ -38,16 +38,8 @@ export async function planWeek(db: Db, sunday: CalendarDay): Promise<void> {
   );
 }
 
-/**
- * About one post in eight closes with the open-to-work line: the Tuesday post of every fourth
- * week. Decided from the slot's date alone, so it is stable across retries and restarts.
- */
-export function wantsOpenToWorkLine(scheduledAt: Date): boolean {
-  const day = toCairoLocal(scheduledAt);
-  if (day.weekday !== 2) return false;
-  const daysSinceEpoch = Date.UTC(day.year, day.month - 1, day.day) / DAY_MS;
-  return Math.floor(daysSinceEpoch / 7) % 4 === 0;
-}
+/** The open-to-work closing line goes on one post in this many, counted across history. */
+const OPEN_TO_WORK_EVERY = 8;
 
 /**
  * Draft the week's planned topic slots. A claimed job is never retried, so every exit path
@@ -69,12 +61,16 @@ export async function draftWeek(db: Db, llm: LlmPort, notifier: Notifier, sunday
         continue;
       }
       triedTopicIds.push(topic.id);
-      await updateSlot(db, slot.id, { state: "drafting", topicId: topic.id });
-      const draftText = await llm.draftTopicPost({
-        topic: topic.text,
-        openToWork: wantsOpenToWorkLine(slot.scheduledAt),
-      });
-      await updateSlot(db, slot.id, { state: "awaiting_approval", draftText });
+      const openToWork = (await postsBefore(db, slot.scheduledAt)) % OPEN_TO_WORK_EVERY === OPEN_TO_WORK_EVERY - 1;
+      await updateSlot(db, slot.id, { state: "drafting", topicId: topic.id, openToWork });
+      const draft = await draftCheckedPost(llm, { topic: topic.text, openToWork });
+      if (!draft.ok) {
+        const reason = `Safety check failed after ${MAX_REWRITES} rewrites: ${draft.reasons.join(" ")}`;
+        await updateSlot(db, slot.id, { state: "skipped", skipReason: reason });
+        await notifier.draftingFailed(slot.scheduledAt, reason);
+        continue;
+      }
+      await updateSlot(db, slot.id, { state: "awaiting_approval", draftText: draft.text });
       drafted++;
     } catch (err) {
       console.error(`drafting slot ${slot.id} failed`, err);

@@ -6,7 +6,7 @@ import { createApp, type JobSource, type Adapters } from "../../src/app";
 import * as schema from "../../src/db/schema";
 import type { Clock } from "../../src/clock";
 import { LinkedInTokenInvalidError, type LinkedInLogin, type LinkedInPort } from "../../src/linkedin";
-import type { LlmPort } from "../../src/llm";
+import type { DraftFeedback, LlmPort, Verdict } from "../../src/llm";
 import { createNotifier, notificationJobs, type TelegramPort } from "../../src/notifier";
 import { publishJobs } from "../../src/publishing";
 import { weeklyJobs } from "../../src/weekly";
@@ -55,35 +55,59 @@ export function fakeLinkedIn(): FakeLinkedIn {
   return fake;
 }
 
+/** A post that passes the format rules: 90 words, three hashtags, no links. */
+export const validPost = (opening = "A short note on something I learned") =>
+  `${opening}. ${"I keep practising it in small steps and writing down what I notice. ".repeat(7)}#nodejs #backend #learning`;
+
 export interface FakeLlm extends LlmPort {
-  /** Topics it was asked to write about, in order. */
+  /** Topics it was asked to write about, in order (one entry per draft or rewrite). */
   topics: string[];
   /** Whether each request asked for the open-to-work closing line, in order. */
   openToWork: boolean[];
+  /** The rewrite feedback sent with each request, in order (undefined for a first draft). */
+  feedback: (DraftFeedback | undefined)[];
+  /** Every text it was asked to review, in order. */
+  reviewed: string[];
+  /** Texts to return from the next requests, in order; after they run out it writes a valid post. */
+  draftQueue: string[];
+  /** Verdicts to return from the next reviews, in order; after they run out it returns `defaultVerdict`. */
+  verdictQueue: Verdict[];
+  defaultVerdict: Verdict;
   failWith: Error | null;
   /** Fails only the next request, then behaves normally again. */
   failNextWith: Error | null;
+  /** When set, every draft is this text. */
   fixedText: string | null;
 }
 
-/** Fake Claude: records the topics it was asked about; tests can make it fail or return fixed text. */
+/** Fake Claude: records what it was asked; tests script its drafts and verdicts or make it fail. */
 export function fakeLlm(): FakeLlm {
   const fake: FakeLlm = {
     topics: [],
     openToWork: [],
+    feedback: [],
+    reviewed: [],
+    draftQueue: [],
+    verdictQueue: [],
+    defaultVerdict: { pass: true, reasons: [] },
     failWith: null,
     failNextWith: null,
     fixedText: null,
-    draftTopicPost: async ({ topic, openToWork }) => {
+    draftTopicPost: async ({ topic, openToWork, feedback }) => {
       fake.topics.push(topic);
       fake.openToWork.push(openToWork);
+      fake.feedback.push(feedback);
       if (fake.failNextWith) {
         const err = fake.failNextWith;
         fake.failNextWith = null;
         throw err;
       }
       if (fake.failWith) throw fake.failWith;
-      return fake.fixedText ?? `Draft about ${topic}`;
+      return fake.draftQueue.shift() ?? fake.fixedText ?? validPost(`Draft about ${topic}`);
+    },
+    reviewPost: async ({ text }) => {
+      fake.reviewed.push(text);
+      return fake.verdictQueue.shift() ?? fake.defaultVerdict;
     },
   };
   return fake;

@@ -1,0 +1,1 @@
+ALTER TABLE "slots" ADD COLUMN "open_to_work" boolean DEFAULT false NOT NULL;

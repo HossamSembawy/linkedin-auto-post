@@ -64,6 +64,7 @@ export async function updateSlot(
     state: SlotState;
     topicId: number;
     draftText: string;
+    openToWork: boolean;
     skipReason: string;
     linkedinPostId: string;
     publishedAt: Date;
@@ -144,6 +145,23 @@ export async function awaitingApprovalBetween(db: Db, from: Date, to: Date) {
     .from(slots)
     .where(and(eq(slots.state, "awaiting_approval"), gt(slots.scheduledAt, from), lte(slots.scheduledAt, to)))
     .orderBy(asc(slots.scheduledAt));
+}
+
+/**
+ * How many posts come before `scheduledAt` in the pipeline: published ones and live drafts that
+ * will be, in time order. The open-to-work line goes on every eighth, counted from this history.
+ */
+export async function postsBefore(db: Db, scheduledAt: Date): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(slots)
+    .where(
+      and(
+        lt(slots.scheduledAt, scheduledAt),
+        inArray(slots.state, ["awaiting_approval", "approved", "publishing", "published"]),
+      ),
+    );
+  return row?.n ?? 0;
 }
 
 export async function markTopicUsed(db: Db, topicId: number, now: Date): Promise<void> {

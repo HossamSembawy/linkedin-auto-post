@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { checkPostRules } from "../src/post-rules";
+import { validPost } from "./helpers/harness";
+
+const words = (n: number) => "word ".repeat(n).trim();
+
+describe("checkPostRules", () => {
+  it("passes a post of 80 to 150 words with exactly three hashtags", () => {
+    expect(checkPostRules(validPost())).toEqual([]);
+    expect(checkPostRules(`${words(77)} #a #b #c`)).toEqual([]); // 80 words
+    expect(checkPostRules(`${words(147)} #a #b #c`)).toEqual([]); // 150 words
+  });
+
+  it("rejects a post that is too short or too long, saying how many words it has", () => {
+    expect(checkPostRules(`${words(76)} #a #b #c`)).toEqual([expect.stringContaining("it has 79")]);
+    expect(checkPostRules(`${words(148)} #a #b #c`)).toEqual([expect.stringContaining("it has 151")]);
+  });
+
+  it("rejects fewer or more than three hashtags", () => {
+    expect(checkPostRules(`${words(80)} #a #b`)).toEqual([expect.stringContaining("it has 2")]);
+    expect(checkPostRules(`${words(80)} #a #b #c #d`)).toEqual([expect.stringContaining("it has 4")]);
+  });
+
+  it("does not count a number sign that is not a hashtag", () => {
+    expect(checkPostRules(`${words(78)} C# issue#5 #a #b #c`)).toEqual([]);
+  });
+
+  it("rejects banned phrases whatever their case", () => {
+    const reasons = checkPostRules(`${words(75)} Vibe Coded apps #a #b #c`);
+    expect(reasons).toEqual([expect.stringContaining("vibe coded")]);
+  });
+
+  it.each(["see https://example.com/post", "visit www.example.org", "read my blog at hossam.dev"])(
+    "rejects a link in a topic post: %s",
+    (link) => {
+      expect(checkPostRules(`${words(75)} ${link} #a #b #c`)).toEqual([expect.stringContaining("links")]);
+    },
+  );
+
+  it("allows links in an hs.dhikr post, which links to the app", () => {
+    expect(checkPostRules(`${words(76)} https://example.com #a #b #c`, "hsdhikr")).toEqual([]);
+  });
+
+  it("reports every rule that is broken", () => {
+    expect(checkPostRules("too short vibe coded https://x.io")).toHaveLength(4);
+  });
+
+  it("does not take a Node.js style name for a link", () => {
+    expect(checkPostRules(`${words(74)} Node.js Express.js Next.js #a #b #c`)).toEqual([]);
+  });
+});

@@ -1,8 +1,22 @@
 import Anthropic from "@anthropic-ai/sdk";
 
+/** A rejected draft and why, sent back to the writer for a rewrite. */
+export interface DraftFeedback {
+  previousDraft: string;
+  reasons: string[];
+}
+
+export interface Verdict {
+  pass: boolean;
+  /** Why it failed; empty when it passed. */
+  reasons: string[];
+}
+
 export interface LlmPort {
-  /** Write one LinkedIn post about `topic`. Throws if no usable post comes back. */
-  draftTopicPost(input: { topic: string; openToWork: boolean }): Promise<string>;
+  /** Write one LinkedIn post about `topic`, or rewrite a rejected draft. Throws if no usable post comes back. */
+  draftTopicPost(input: { topic: string; openToWork: boolean; feedback?: DraftFeedback }): Promise<string>;
+  /** A separate safety review of a finished draft. Throws if no usable verdict comes back. */
+  reviewPost(input: { text: string; topic: string }): Promise<Verdict>;
 }
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -20,9 +34,24 @@ const STYLE_RULES = `Write one LinkedIn post, in English, as the author, in the 
 - Speak from the author's own learning and experience ("when I built...", "I learned..."), but never invent jobs, employers, numbers, projects or achievements. If you have no real example, describe the idea and what the author took from learning it.
 - Be technically correct. If you are not sure of a claim, leave it out.
 - Nothing political, religious, controversial or negative about people or companies.
-- No links.
+- No links, and never the phrase "vibe coded".
 - End with exactly three relevant hashtags on the last line.
 Output only the post text, with no preamble, title or commentary.`;
+
+const REVIEW_RULES = `You are a strict reviewer of LinkedIn posts written for a fresh software engineering graduate in Cairo who is job hunting. Decide whether the post is safe to publish under their name. Fail it if any of these is true:
+- It is controversial, political, or touches religion.
+- It is harmful, or negative about any person or company.
+- It makes a technically wrong or doubtful statement.
+- It invents claims about the author: a job, employer, client, project, number or achievement. The only facts the author has given are: ${OWNER_PROFILE}
+- It uses jargon that people beyond specialists could not follow.
+Pass it only if none applies. When you fail it, give each reason as one short, specific sentence the writer can act on.`;
+
+const VERDICT_SCHEMA = {
+  type: "object",
+  properties: { pass: { type: "boolean" }, reasons: { type: "array", items: { type: "string" } } },
+  required: ["pass", "reasons"],
+  additionalProperties: false,
+} as const;
 
 /** Story 29: added to roughly one post in eight, so the posts don't look desperate. */
 const OPEN_TO_WORK_RULE =
@@ -32,27 +61,71 @@ export function createLlm(options: { apiKey: string; model?: string }): LlmPort 
   const client = new Anthropic({ apiKey: options.apiKey, timeout: 90_000 });
   const model = options.model ?? DEFAULT_MODEL;
 
+  /** One request; returns the text, or throws when Claude declined, was cut off or said nothing. */
+  async function ask(request: {
+    system: string;
+    messages: { role: "user" | "assistant"; content: string }[];
+    format?: { type: "json_schema"; schema: Record<string, unknown> };
+  }): Promise<string> {
+    const response = await client.beta.messages.create({
+      model,
+      max_tokens: 4000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", ...(request.format ? { format: request.format } : {}) },
+      system: request.system,
+      messages: request.messages,
+    });
+
+    if (response.stop_reason === "refusal") throw new Error("Claude declined this request");
+    if (response.stop_reason === "max_tokens") throw new Error("Claude's reply was cut off");
+
+    const text = response.content
+      .flatMap((block) => (block.type === "text" ? [block.text] : []))
+      .join("")
+      .trim();
+    if (!text) throw new Error("Claude returned no text");
+    return text;
+  }
+
   return {
-    async draftTopicPost({ topic, openToWork }) {
-      const response = await client.beta.messages.create({
-        model,
-        max_tokens: 4000,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        output_config: { effort: "medium" },
+    draftTopicPost({ topic, openToWork, feedback }) {
+      const messages: { role: "user" | "assistant"; content: string }[] = [
+        { role: "user", content: `Topic for this post: ${topic}` },
+      ];
+      if (feedback) {
+        messages.push(
+          { role: "assistant", content: feedback.previousDraft },
+          {
+            role: "user",
+            content: `That draft was rejected for these reasons:\n${feedback.reasons.map((r) => `- ${r}`).join("\n")}\nRewrite the whole post so it fixes every one of them.`,
+          },
+        );
+      }
+      return ask({
         system: `${OWNER_PROFILE}\n\n${STYLE_RULES}${openToWork ? `\n${OPEN_TO_WORK_RULE}` : ""}`,
-        messages: [{ role: "user", content: `Topic for this post: ${topic}` }],
+        messages,
       });
+    },
 
-      if (response.stop_reason === "refusal") throw new Error("Claude declined to write this post");
-      if (response.stop_reason === "max_tokens") throw new Error("Claude's reply was cut off");
-
-      const text = response.content
-        .flatMap((block) => (block.type === "text" ? [block.text] : []))
-        .join("")
-        .trim();
-      if (!text) throw new Error("Claude returned no text");
-      return text;
+    async reviewPost({ text, topic }) {
+      const raw = await ask({
+        system: REVIEW_RULES,
+        messages: [{ role: "user", content: `Topic: ${topic}\n\nPost to review:\n${text}` }],
+        format: { type: "json_schema", schema: VERDICT_SCHEMA },
+      });
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        throw new Error("Claude's safety verdict was not valid JSON");
+      }
+      const verdict = parsed as Partial<Verdict> | null;
+      if (typeof verdict?.pass !== "boolean" || !Array.isArray(verdict.reasons)) {
+        throw new Error("Claude's safety verdict had the wrong shape");
+      }
+      const reasons = verdict.reasons.filter((r): r is string => typeof r === "string");
+      return { pass: verdict.pass, reasons: verdict.pass || reasons.length > 0 ? reasons : ["The reviewer rejected it without saying why."] };
     },
   };
 }

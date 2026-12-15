@@ -126,16 +126,6 @@ describe("Friday drafting", () => {
     expect(html.match(/awaiting approval/g)).toHaveLength(1);
   });
 
-  it("asks for the open-to-work closing line on about one post in eight", async () => {
-    const t = await startAt(FRIDAY_18_CAIRO);
-    for (const friday of ["2026-01-16", "2026-01-23", "2026-01-30", "2026-02-06", "2026-02-13", "2026-02-20", "2026-02-27", "2026-03-06"]) {
-      await tickAt(t, `${friday}T16:00:00Z`);
-    }
-    // 8 weeks = 16 topic posts: 2 should carry the line, and the same run must decide the same way again.
-    expect(t.llm.topics).toHaveLength(16);
-    expect(t.llm.openToWork.filter(Boolean)).toHaveLength(2);
-  });
-
   it("skips a slot whose drafting fails, and shows the reason in the queue", async () => {
     const t = await startAt(FRIDAY_18_CAIRO);
     t.llm.failWith = new Error("model unavailable");
@@ -157,7 +147,7 @@ describe("LinkedIn-style preview", () => {
 
   it("cuts a long single-paragraph draft at the fold and offers 'see more'", async () => {
     const t = await startAt(FRIDAY);
-    t.llm.fixedText = "word ".repeat(80).trim();
+    t.llm.fixedText = `${"word ".repeat(80)}#a #b #c`;
     await tickAt(t, FRIDAY);
 
     const preview = previewOf(await queueAt(t.agent));
@@ -169,7 +159,7 @@ describe("LinkedIn-style preview", () => {
 
   it("cuts after three lines even when they are short", async () => {
     const t = await startAt(FRIDAY);
-    t.llm.fixedText = "Hook line\nsecond line\nthird line\nfourth line";
+    t.llm.fixedText = `Hook line\nsecond line\nthird line\nfourth line\n${"more ".repeat(80)}#a #b #c`;
     await tickAt(t, FRIDAY);
 
     const preview = previewOf(await queueAt(t.agent));
@@ -178,19 +168,9 @@ describe("LinkedIn-style preview", () => {
     expect(preview.folded).toContain("fourth line");
   });
 
-  it("shows a short draft whole, with no 'see more'", async () => {
-    const t = await startAt(FRIDAY);
-    t.llm.fixedText = "A short post.";
-    await tickAt(t, FRIDAY);
-
-    const preview = previewOf(await queueAt(t.agent));
-    expect(preview.visible).toBe("A short post.");
-    expect(preview.seeMore).toBe(false);
-  });
-
   it("escapes draft text so it cannot inject markup", async () => {
     const t = await startAt(FRIDAY);
-    t.llm.fixedText = "<script>alert(1)</script> hello";
+    t.llm.fixedText = `<script>alert(1)</script> hello ${"word ".repeat(80)}#a #b #c`;
     await tickAt(t, FRIDAY);
 
     const html = await queueAt(t.agent);

@@ -51,6 +51,8 @@ export const slots = pgTable(
     state: text("state").$type<SlotState>().notNull().default("planned"),
     topicId: integer("topic_id").references(() => topics.id),
     draftText: text("draft_text"),
+    /** Whether the draft closes with the open-to-work line; decided once, when it is drafted. */
+    openToWork: boolean("open_to_work").notNull().default(false),
     /** Why a slot did not go out (skipped, missed or failed), shown in the queue. */
     skipReason: text("skip_reason"),
     /** LinkedIn's URN for the published post, e.g. urn:li:share:123. */

@@ -1,6 +1,6 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { OWNER_SUB, queueAt, signIn, startAt, tick, tickAt } from "./helpers/harness";
+import { OWNER_SUB, queueAt, signIn, startAt, tick, tickAt, validPost } from "./helpers/harness";
 
 // Fri 2026-01-16 18:00 Cairo: drafts the week. Slots: Sun 18 Jan and Tue 20 Jan at 09:00 Cairo
 // (07:00Z, winter), plus the Wed 21 Jan hs.dhikr placeholder.
@@ -62,7 +62,7 @@ describe("publishing at the slot time", () => {
       {
         accessToken: "access-token-1",
         authorUrn: `urn:li:person:${OWNER_SUB}`,
-        text: `Draft about ${t.llm.topics[0]}`,
+        text: validPost(`Draft about ${t.llm.topics[0]}`),
       },
     ]);
     expect(stateCount(await queueAt(t.agent), "published")).toBe(1);
