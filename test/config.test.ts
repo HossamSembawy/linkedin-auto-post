@@ -17,9 +17,9 @@ describe("loadConfig", () => {
     expect(loadConfig(valid)).toMatchObject({ baseUrl: "https://app.example", ownerLinkedinSub: "abc", port: 3000 });
   });
 
-  it("uses secure cookies only in production", () => {
-    expect(loadConfig(valid).secureCookies).toBe(false);
-    expect(loadConfig({ ...valid, NODE_ENV: "production" }).secureCookies).toBe(true);
+  it("uses secure cookies when the app is served over https, not on localhost", () => {
+    expect(loadConfig(valid).secureCookies).toBe(true);
+    expect(loadConfig({ ...valid, BASE_URL: "http://localhost:3000" }).secureCookies).toBe(false);
   });
 
   it("names the missing variable", () => {

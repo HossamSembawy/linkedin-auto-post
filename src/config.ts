@@ -18,15 +18,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (Buffer.from(tokenEncryptionKey, "base64").length !== 32) {
     throw new Error("TOKEN_ENCRYPTION_KEY must be base64 of exactly 32 bytes");
   }
+  const baseUrl = required(env, "BASE_URL").replace(/\/$/, "");
   return {
     tickSecret: required(env, "TICK_SECRET"),
     databaseUrl: required(env, "DATABASE_URL"),
     port: Number(env.PORT ?? 3000),
-    baseUrl: required(env, "BASE_URL").replace(/\/$/, ""),
+    baseUrl,
     ownerLinkedinSub: required(env, "OWNER_LINKEDIN_SUB"),
     sessionSecret: required(env, "SESSION_SECRET"),
     tokenEncryptionKey,
-    secureCookies: env.NODE_ENV === "production",
+    // Cookies are Secure whenever the app is served over https (Render), so no env flag can be forgotten.
+    secureCookies: baseUrl.startsWith("https://"),
     linkedinClientId: required(env, "LINKEDIN_CLIENT_ID"),
     linkedinClientSecret: required(env, "LINKEDIN_CLIENT_SECRET"),
   };

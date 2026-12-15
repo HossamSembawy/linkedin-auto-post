@@ -40,7 +40,21 @@ describe("owner sign-in", () => {
     const agent = request.agent(app);
     await agent.get("/auth/linkedin");
     await agent.get("/auth/linkedin/callback").query({ code: "c", state: "forged" }).expect(400);
-    await agent.get("/dashboard").expect(302);
+    await agent.get("/dashboard").expect(302).expect("location", "/login");
+  });
+});
+
+describe("when LinkedIn fails", () => {
+  it("shows a retryable error and gives no session if the token exchange fails", async () => {
+    const { app } = await buildTestApp();
+    const agent = request.agent(app);
+    const start = await agent.get("/auth/linkedin");
+    const state = new URL(start.headers.location as string).searchParams.get("state");
+
+    // No login registered for this code, so the fake LinkedIn rejects the exchange.
+    const res = await agent.get("/auth/linkedin/callback").query({ code: "rejected", state }).expect(502);
+    expect(res.text).toContain("/login");
+    await agent.get("/dashboard").expect(302).expect("location", "/login");
   });
 });
 

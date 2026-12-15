@@ -33,7 +33,7 @@ export interface AppConfig {
   sessionSecret: string;
   /** base64 of 32 random bytes; encrypts the stored LinkedIn token. */
   tokenEncryptionKey: string;
-  /** True in production so cookies are only sent over HTTPS. */
+  /** True when served over https, so cookies are only sent over HTTPS. */
   secureCookies: boolean;
 }
 

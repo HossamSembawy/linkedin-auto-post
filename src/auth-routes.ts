@@ -68,7 +68,17 @@ export function authRoutes(deps: AppDeps): Router {
     }
     res.clearCookie(STATE_COOKIE, cookieOptions(0));
 
-    const login = await adapters.linkedin.exchangeCode(code, redirectUri);
+    let login;
+    try {
+      login = await adapters.linkedin.exchangeCode(code, redirectUri);
+    } catch (err) {
+      console.error("LinkedIn sign-in failed", err);
+      res
+        .status(502)
+        .type("html")
+        .send('<p>LinkedIn sign-in failed. <a href="/login">Try again</a>.</p>');
+      return;
+    }
     if (login.memberId !== config.ownerLinkedinSub) {
       res.status(403).type("text").send("This LinkedIn account is not allowed to use this app.");
       return;
@@ -97,7 +107,10 @@ export function authRoutes(deps: AppDeps): Router {
 
   router.get("/", (_req, res) => void res.redirect("/dashboard"));
 
-  router.get("/dashboard", requireOwner, async (_req, res) => {
+  // Everything under /dashboard needs the owner; routes added later inherit this.
+  router.use("/dashboard", requireOwner);
+
+  router.get("/dashboard", async (_req, res) => {
     const session = res.locals.session as SessionPayload;
     const expiresAt = await loadTokenExpiry(deps.db);
     const tokenDaysLeft = expiresAt
