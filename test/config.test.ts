@@ -10,6 +10,7 @@ const valid = {
   TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
   LINKEDIN_CLIENT_ID: "id",
   LINKEDIN_CLIENT_SECRET: "secret",
+  ANTHROPIC_API_KEY: "key",
 };
 
 describe("loadConfig", () => {

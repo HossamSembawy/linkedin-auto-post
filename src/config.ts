@@ -5,6 +5,7 @@ export interface ServerConfig extends AppConfig {
   port: number;
   linkedinClientId: string;
   linkedinClientSecret: string;
+  anthropicApiKey: string;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -31,5 +32,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     secureCookies: baseUrl.startsWith("https://"),
     linkedinClientId: required(env, "LINKEDIN_CLIENT_ID"),
     linkedinClientSecret: required(env, "LINKEDIN_CLIENT_SECRET"),
+    anthropicApiKey: required(env, "ANTHROPIC_API_KEY"),
   };
 }

@@ -4,13 +4,15 @@ import express, { type Express } from "express";
 import type { Clock } from "./clock";
 import type { Db } from "./db";
 import { authRoutes } from "./auth-routes";
+import { dashboardRoutes } from "./dashboard-routes";
 import { claimJob, finishJob } from "./job-runs";
 import type { LinkedInPort } from "./linkedin";
+import type { LlmPort } from "./llm";
 
 /** External adapters. Later tickets flesh out each port; production wires real ones, tests fakes. */
 export interface Adapters {
   linkedin: LinkedInPort;
-  llm: object;
+  llm: LlmPort;
   github: object;
   telegram: { sendMessage(text: string): Promise<void> };
 }
@@ -57,6 +59,7 @@ export function createApp(deps: AppDeps): { app: Express; settled: () => Promise
   const pending = new Set<Promise<void>>();
 
   app.use(authRoutes(deps));
+  app.use(dashboardRoutes(deps));
 
   const runDueJobs = async () => {
     const due = deps.jobs.flatMap((source) => source(deps.clock.now()));

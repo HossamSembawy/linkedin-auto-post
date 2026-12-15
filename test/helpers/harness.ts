@@ -6,6 +6,8 @@ import { createApp, type JobSource, type Adapters } from "../../src/app";
 import * as schema from "../../src/db/schema";
 import type { Clock } from "../../src/clock";
 import type { LinkedInLogin, LinkedInPort } from "../../src/linkedin";
+import type { LlmPort } from "../../src/llm";
+import { weeklyJobs } from "../../src/weekly";
 
 export const TICK_SECRET = "test-tick-secret";
 
@@ -32,8 +34,30 @@ export function fakeLinkedIn(): LinkedInPort & { registerLogin(code: string, log
   };
 }
 
-export function fakeAdapters(linkedin: LinkedInPort): Adapters {
-  return { linkedin, llm: {}, github: {}, telegram: { sendMessage: async () => {} } };
+export interface FakeLlm extends LlmPort {
+  /** Topics it was asked to write about, in order. */
+  topics: string[];
+  failWith: Error | null;
+  fixedText: string | null;
+}
+
+/** Fake Claude: records the topics it was asked about; tests can make it fail or return fixed text. */
+export function fakeLlm(): FakeLlm {
+  const fake: FakeLlm = {
+    topics: [],
+    failWith: null,
+    fixedText: null,
+    draftTopicPost: async ({ topic }) => {
+      fake.topics.push(topic);
+      if (fake.failWith) throw fake.failWith;
+      return fake.fixedText ?? `Draft about ${topic}`;
+    },
+  };
+  return fake;
+}
+
+export function fakeAdapters(linkedin: LinkedInPort, llm: LlmPort): Adapters {
+  return { linkedin, llm, github: {}, telegram: { sendMessage: async () => {} } };
 }
 
 export const SESSION_SECRET = "test-session-secret";
@@ -47,10 +71,11 @@ export async function buildTestApp(
   await migrate(db, { migrationsFolder: "./drizzle" });
   const clock = fakeClock(opts.startAt ?? "2026-01-15T07:00:00Z");
   const linkedin = fakeLinkedIn();
+  const llm = fakeLlm();
   const built = createApp({
     db,
     clock,
-    adapters: fakeAdapters(linkedin),
+    adapters: fakeAdapters(linkedin, llm),
     config: {
       tickSecret: TICK_SECRET,
       baseUrl: BASE_URL,
@@ -59,9 +84,9 @@ export async function buildTestApp(
       tokenEncryptionKey: TOKEN_KEY,
       secureCookies: opts.secureCookies ?? false,
     },
-    jobs: opts.jobs ?? [],
+    jobs: opts.jobs ?? [weeklyJobs({ db, llm })],
   });
-  return { ...built, clock, linkedin, db };
+  return { ...built, clock, linkedin, llm, db };
 }
 
 /** POST /cron/tick with the correct secret by default; pass null to omit the header. */

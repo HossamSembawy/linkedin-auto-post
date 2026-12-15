@@ -1,4 +1,4 @@
-import { integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /** One row per job key that has been claimed; the primary key is the run-once guarantee. */
 export const jobRuns = pgTable("job_runs", {
@@ -14,3 +14,44 @@ export const linkedinCredentials = pgTable("linkedin_credentials", {
   issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
+
+export const SLOT_KINDS = ["topic", "hsdhikr"] as const;
+export type SlotKind = (typeof SLOT_KINDS)[number];
+
+/** The slot lifecycle from the spec. Later tickets add the transitions out of awaiting_approval. */
+export const SLOT_STATES = [
+  "planned",
+  "drafting",
+  "awaiting_approval",
+  "approved",
+  "publishing",
+  "published",
+  "skipped",
+  "missed",
+  "failed",
+] as const;
+export type SlotState = (typeof SLOT_STATES)[number];
+
+export const topics = pgTable("topics", {
+  id: serial("id").primaryKey(),
+  text: text("text").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  /** Set when a post on this topic is published; a used topic is never picked again. */
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+export const slots = pgTable(
+  "slots",
+  {
+    id: serial("id").primaryKey(),
+    kind: text("kind").$type<SlotKind>().notNull(),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+    state: text("state").$type<SlotState>().notNull().default("planned"),
+    topicId: integer("topic_id").references(() => topics.id),
+    draftText: text("draft_text"),
+    /** Why a slot was skipped, shown in the queue. */
+    skipReason: text("skip_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("slots_scheduled_at_unique").on(table.scheduledAt)],
+);

@@ -5,6 +5,8 @@ import { createApp } from "./app";
 import { systemClock } from "./clock";
 import { loadConfig } from "./config";
 import { createLinkedIn } from "./linkedin";
+import { createLlm } from "./llm";
+import { weeklyJobs } from "./weekly";
 import * as schema from "./db/schema";
 
 const config = loadConfig();
@@ -15,18 +17,20 @@ const db = drizzle(pool, { schema });
 
 await migrate(db, { migrationsFolder: "./drizzle" });
 
+const llm = createLlm({ apiKey: config.anthropicApiKey });
+
 const { app, settled } = createApp({
   db,
   clock: systemClock,
   config,
-  // Real adapters and job sources are wired in by later tickets.
+  // Remaining adapters (GitHub) and job sources are wired in by later tickets.
   adapters: {
     linkedin: createLinkedIn({ clientId: config.linkedinClientId, clientSecret: config.linkedinClientSecret }),
-    llm: {},
+    llm,
     github: {},
     telegram: { sendMessage: async () => {} },
   },
-  jobs: [],
+  jobs: [weeklyJobs({ db, llm })],
 });
 
 const server = app.listen(config.port, () => console.log(`listening on :${config.port}`));

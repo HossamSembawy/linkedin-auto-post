@@ -55,3 +55,31 @@ export function cairoLocalToInstant(local: CairoLocal): Date {
   }
   return new Date(guess);
 }
+
+export interface CalendarDay {
+  year: number;
+  month: number; // 1-12
+  day: number;
+}
+
+/** Calendar arithmetic on a plain date, with no time zone involved. */
+export function addDays(day: CalendarDay, days: number): CalendarDay {
+  const d = new Date(Date.UTC(day.year, day.month - 1, day.day + days));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+
+const slotFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: CAIRO_TZ,
+  weekday: "long",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** e.g. "Sunday 18 Jan, 09:00", in Cairo time. */
+export function formatCairoSlot(instant: Date): string {
+  const p = Object.fromEntries(slotFormatter.formatToParts(instant).map((x) => [x.type, x.value]));
+  return `${p.weekday} ${p.day} ${p.month}, ${p.hour}:${p.minute}`;
+}

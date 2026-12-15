@@ -2,16 +2,15 @@ import { randomBytes } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import type { AppDeps } from "./app";
 import { parseCookies, sign, verify } from "./session";
-import { loadTokenExpiry, saveAccessToken } from "./token-store";
-import { dashboardPage, loginPage } from "./views";
+import { saveAccessToken } from "./token-store";
+import { loginPage } from "./views";
 
 const SESSION_COOKIE = "session";
 const STATE_COOKIE = "oauth_state";
-const DAY_MS = 24 * 3600 * 1000;
 const SESSION_LIFETIME_MS = 7 * 24 * 3600 * 1000;
 const STATE_LIFETIME_MS = 10 * 60 * 1000;
 
-interface SessionPayload {
+export interface SessionPayload {
   sub: string;
   name: string;
   exp: number;
@@ -107,17 +106,9 @@ export function authRoutes(deps: AppDeps): Router {
 
   router.get("/", (_req, res) => void res.redirect("/dashboard"));
 
-  // Everything under /dashboard needs the owner; routes added later inherit this.
+  // Everything under /dashboard needs the owner. This router is mounted before the dashboard
+  // routes, so they inherit the guard and have nothing to remember.
   router.use("/dashboard", requireOwner);
-
-  router.get("/dashboard", async (_req, res) => {
-    const session = res.locals.session as SessionPayload;
-    const expiresAt = await loadTokenExpiry(deps.db);
-    const tokenDaysLeft = expiresAt
-      ? Math.max(0, Math.ceil((expiresAt.getTime() - clock.now().getTime()) / DAY_MS))
-      : null;
-    res.type("html").send(dashboardPage({ ownerName: session.name, tokenDaysLeft }));
-  });
 
   return router;
 }
