@@ -90,6 +90,7 @@ async function settleSlot(deps: PublishDeps, slotId: number, now: Date): Promise
     if (slot.topicId !== null) await markTopicUsed(db, slot.topicId, now);
   } catch (err) {
     console.error(`slot ${slotId} IS LIVE on LinkedIn as ${postId}, but recording it failed`, err);
+    await deps.notifier.published(slot.scheduledAt, postId); // the owner must still hear it is live
     throw err;
   }
   await deps.notifier.published(slot.scheduledAt, postId);

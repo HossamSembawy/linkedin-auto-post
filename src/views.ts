@@ -50,7 +50,6 @@ function tokenStatus(daysLeft: number | null, rejected: boolean): string {
   return `Token: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`;
 }
 
-
 const nav = `<p class="nav"><a href="/dashboard">Queue</a> &middot; <a href="/dashboard/history">History</a></p>`;
 
 const stateLabel = (state: string) => state.replace(/_/g, " ");
