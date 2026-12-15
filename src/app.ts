@@ -3,11 +3,13 @@ import { sql } from "drizzle-orm";
 import express, { type Express } from "express";
 import type { Clock } from "./clock";
 import type { Db } from "./db";
+import { authRoutes } from "./auth-routes";
 import { claimJob, finishJob } from "./job-runs";
+import type { LinkedInPort } from "./linkedin";
 
 /** External adapters. Later tickets flesh out each port; production wires real ones, tests fakes. */
 export interface Adapters {
-  linkedin: object;
+  linkedin: LinkedInPort;
   llm: object;
   github: object;
   telegram: { sendMessage(text: string): Promise<void> };
@@ -24,6 +26,15 @@ export type JobSource = (now: Date) => Job[];
 
 export interface AppConfig {
   tickSecret: string;
+  /** Public origin of the app, used to build the OAuth redirect URI. */
+  baseUrl: string;
+  /** LinkedIn member ID (OIDC `sub`) of the one account allowed in. */
+  ownerLinkedinSub: string;
+  sessionSecret: string;
+  /** base64 of 32 random bytes; encrypts the stored LinkedIn token. */
+  tokenEncryptionKey: string;
+  /** True in production so cookies are only sent over HTTPS. */
+  secureCookies: boolean;
 }
 
 export interface AppDeps {
@@ -44,6 +55,8 @@ function secretMatches(provided: string | undefined, expected: string): boolean 
 export function createApp(deps: AppDeps): { app: Express; settled: () => Promise<void> } {
   const app = express();
   const pending = new Set<Promise<void>>();
+
+  app.use(authRoutes(deps));
 
   const runDueJobs = async () => {
     const due = deps.jobs.flatMap((source) => source(deps.clock.now()));

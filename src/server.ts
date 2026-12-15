@@ -4,6 +4,7 @@ import pg from "pg";
 import { createApp } from "./app";
 import { systemClock } from "./clock";
 import { loadConfig } from "./config";
+import { createLinkedIn } from "./linkedin";
 import * as schema from "./db/schema";
 
 const config = loadConfig();
@@ -20,7 +21,7 @@ const { app, settled } = createApp({
   config,
   // Real adapters and job sources are wired in by later tickets.
   adapters: {
-    linkedin: {},
+    linkedin: createLinkedIn({ clientId: config.linkedinClientId, clientSecret: config.linkedinClientSecret }),
     llm: {},
     github: {},
     telegram: { sendMessage: async () => {} },
