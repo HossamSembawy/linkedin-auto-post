@@ -48,6 +48,12 @@ describe("checkPostRules", () => {
     expect(checkPostRules(`${words(76)} https://example.com/other #a #b #c`, "hsdhikr")).toEqual([expect.stringContaining("Instagram")]);
   });
 
+  it("requires the Instagram link exactly once, and not a longer address that merely starts with it", () => {
+    expect(checkPostRules(`${words(75)} ${INSTAGRAM_URL} ${INSTAGRAM_URL} #a #b #c`, "hsdhikr")).toEqual([expect.stringContaining("exactly once")]);
+    expect(checkPostRules(`${words(76)} ${INSTAGRAM_URL}xyz #a #b #c`, "hsdhikr")).toEqual([expect.stringContaining("exactly once")]);
+    expect(checkPostRules(`${words(76)} (${INSTAGRAM_URL}) #a #b #c`, "hsdhikr")).toEqual([]);
+  });
+
   it("catches the banned phrase however it is spelled", () => {
     for (const spelling of ["vibe-coded", "vibe  coded", "vibecoded", "vibe\ncoding"]) {
       expect(checkPostRules(`${words(76)} ${spelling} #a #b #c`)).toEqual([expect.stringContaining("vibe")]);
