@@ -30,6 +30,7 @@ export async function saveAccessToken(
     encryptedToken: encrypt(token.accessToken, key),
     issuedAt: token.issuedAt,
     expiresAt: token.expiresAt,
+    invalidatedAt: null, // a fresh login makes the token usable again
   };
   await db
     .insert(linkedinCredentials)
@@ -42,10 +43,20 @@ export async function loadAccessToken(db: Db, key: string): Promise<string | nul
   return row ? decrypt(row.encryptedToken, key) : null;
 }
 
-export async function loadTokenExpiry(db: Db): Promise<Date | null> {
+export interface TokenStatus {
+  expiresAt: Date;
+  /** Non-null once LinkedIn has rejected the token. */
+  invalidatedAt: Date | null;
+}
+
+export async function loadTokenStatus(db: Db): Promise<TokenStatus | null> {
   const [row] = await db
-    .select({ expiresAt: linkedinCredentials.expiresAt })
+    .select({ expiresAt: linkedinCredentials.expiresAt, invalidatedAt: linkedinCredentials.invalidatedAt })
     .from(linkedinCredentials)
     .where(eq(linkedinCredentials.id, ROW_ID));
-  return row?.expiresAt ?? null;
+  return row ?? null;
+}
+
+export async function markTokenInvalid(db: Db, now: Date): Promise<void> {
+  await db.update(linkedinCredentials).set({ invalidatedAt: now }).where(eq(linkedinCredentials.id, ROW_ID));
 }

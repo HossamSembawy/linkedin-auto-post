@@ -2,6 +2,8 @@ import { formatCairoSlot } from "./cairo-time";
 import { splitPreview } from "./preview";
 import type { QueueItem } from "./slots";
 
+type PublishedPost = Awaited<ReturnType<typeof import("./slots").listPublished>>[number];
+
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -42,11 +44,16 @@ export function loginPage(): string {
   );
 }
 
-function tokenStatus(daysLeft: number | null): string {
+function tokenStatus(daysLeft: number | null, rejected: boolean): string {
+  if (rejected) return "LinkedIn rejected the token. Log in again.";
   if (daysLeft === null) return "Token: none stored. Log in again.";
   if (daysLeft === 0) return "Token expired. Log in again.";
   return `Token: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`;
 }
+
+const linkedinPostUrl = (postId: string) => `https://www.linkedin.com/feed/update/${postId}/`;
+
+const nav = `<p class="nav"><a href="/dashboard">Queue</a> &middot; <a href="/dashboard/history">History</a></p>`;
 
 const stateLabel = (state: string) => state.replace(/_/g, " ");
 
@@ -63,27 +70,59 @@ function slotCard(item: QueueItem): string {
         : "") +
       `</p><p class="hint">Preview is approximate: LinkedIn picks the exact cut-off by screen width.</p>`;
   }
+  const approve =
+    item.state === "awaiting_approval"
+      ? `<form method="post" action="/dashboard/slots/${item.id}/approve"><button type="submit">Approve</button></form>`
+      : "";
+  const link = item.linkedinPostId
+    ? `<p><a href="${escapeHtml(linkedinPostUrl(item.linkedinPostId))}">View on LinkedIn</a></p>`
+    : "";
   const reason = item.skipReason ? `<p class="reason">${escapeHtml(item.skipReason)}</p>` : "";
   return `<article class="slot" data-slot="${item.id}">
 <h2>${escapeHtml(formatCairoSlot(item.scheduledAt))}</h2>
 <p class="meta">${kind}${topic} &middot; <span class="state state-${item.state}">${escapeHtml(stateLabel(item.state))}</span></p>
-${body}${reason}
+${body}${reason}${link}${approve}
 </article>`;
 }
 
 export function dashboardPage(opts: {
   ownerName: string;
   tokenDaysLeft: number | null;
+  tokenRejected: boolean;
   queue: QueueItem[];
 }): string {
   return page(
     "Dashboard",
-    `<div class="bar" role="status"><span>${tokenStatus(opts.tokenDaysLeft)}</span></div>
+    `<div class="bar" role="status"><span>${tokenStatus(opts.tokenDaysLeft, opts.tokenRejected)}</span></div>
 <main>
+${nav}
 <h1>Queue</h1>
 <p>Signed in as ${escapeHtml(opts.ownerName)}. Times are Cairo time.</p>
 ${opts.queue.length ? opts.queue.map(slotCard).join("\n") : "<p>No slots yet. They appear after the first scheduler tick.</p>"}
 <form method="post" action="/logout"><button type="submit">Log out</button></form>
+</main>`,
+  );
+}
+
+export function historyPage(opts: { posts: PublishedPost[] }): string {
+  const items = opts.posts
+    .map((post) => {
+      const when = post.publishedAt ? formatCairoSlot(post.publishedAt) : "";
+      const url = post.linkedinPostId ? linkedinPostUrl(post.linkedinPostId) : "";
+      return `<article class="slot" data-post="${post.id}">
+<h2>${escapeHtml(when)}</h2>
+<p class="meta">${escapeHtml(post.topic ?? "")}</p>
+<p class="preview">${escapeHtml(post.draftText ?? "")}</p>
+${url ? `<p><a href="${escapeHtml(url)}">View on LinkedIn</a></p>` : ""}
+</article>`;
+    })
+    .join("\n");
+  return page(
+    "History",
+    `<main>
+${nav}
+<h1>Published</h1>
+${items || "<p>Nothing published yet.</p>"}
 </main>`,
   );
 }

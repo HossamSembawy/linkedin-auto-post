@@ -13,6 +13,8 @@ export const linkedinCredentials = pgTable("linkedin_credentials", {
   encryptedToken: text("encrypted_token").notNull(),
   issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /** Set when LinkedIn rejects the token; cleared by the next login. Publishing stops while set. */
+  invalidatedAt: timestamp("invalidated_at", { withTimezone: true }),
 });
 
 export const SLOT_KINDS = ["topic", "hsdhikr"] as const;
@@ -49,8 +51,11 @@ export const slots = pgTable(
     state: text("state").$type<SlotState>().notNull().default("planned"),
     topicId: integer("topic_id").references(() => topics.id),
     draftText: text("draft_text"),
-    /** Why a slot was skipped, shown in the queue. */
+    /** Why a slot did not go out (skipped, missed or failed), shown in the queue. */
     skipReason: text("skip_reason"),
+    /** LinkedIn's URN for the published post, e.g. urn:li:share:123. */
+    linkedinPostId: text("linkedin_post_id"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [uniqueIndex("slots_scheduled_at_unique").on(table.scheduledAt)],

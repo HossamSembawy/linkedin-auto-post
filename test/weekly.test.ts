@@ -1,24 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildTestApp, signIn, tick } from "./helpers/harness";
+import { queueAt as queuePage, startAt, tickAt } from "./helpers/harness";
 
-type Built = Awaited<ReturnType<typeof buildTestApp>>;
-
-/** Ticks the app at `iso` (fake clock), waits for the background work, and returns the queue page. */
-async function tickAt(built: Built, iso: string) {
-  built.clock.set(iso);
-  await tick(built.app).expect(202);
-  await built.settled();
-}
-
-async function queueAt(built: Built, agent: Awaited<ReturnType<typeof signIn>>["agent"]) {
-  return (await agent.get("/dashboard").expect(200)).text;
-}
-
-async function startAt(iso: string) {
-  const built = await buildTestApp({ startAt: iso });
-  const { agent } = await signIn(built.app, built.linkedin);
-  return { ...built, agent };
-}
+const queueAt = (_built: unknown, agent: Parameters<typeof queuePage>[0]) => queuePage(agent);
 
 const slotCount = (html: string) => (html.match(/data-slot=/g) ?? []).length;
 

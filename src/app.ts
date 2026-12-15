@@ -24,7 +24,7 @@ export interface Job {
 }
 
 /** Works out which jobs are due at `now`. Later tickets contribute sources (planner, drafting, publishing...). */
-export type JobSource = (now: Date) => Job[];
+export type JobSource = (now: Date) => Job[] | Promise<Job[]>;
 
 export interface AppConfig {
   tickSecret: string;
@@ -63,7 +63,8 @@ export function createApp(deps: AppDeps): { app: Express; settled: () => Promise
   app.use(dashboardRoutes(deps));
 
   const runDueJobs = async () => {
-    const due = deps.jobs.flatMap((source) => source(deps.clock.now()));
+    const now = deps.clock.now();
+    const due = (await Promise.all(deps.jobs.map((source) => source(now)))).flat();
     for (const job of due) {
       try {
         if (!(await claimJob(deps.db, job.key, deps.clock.now()))) continue;

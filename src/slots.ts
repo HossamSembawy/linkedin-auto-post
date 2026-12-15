@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNotNull, isNull, lt, ne, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, sql } from "drizzle-orm";
 import { DAY_MS } from "./clock";
 import type { Db } from "./db";
 import { slots, topics, type SlotKind, type SlotState } from "./db/schema";
@@ -51,7 +51,8 @@ export async function pickTopic(db: Db, alsoExclude: number[] = []) {
         ),
       ),
     )
-    .orderBy(asc(topics.id))
+    // Rotate: topics given to fewer slots first, so skipped drafts don't make the same topic return at once.
+    .orderBy(asc(sql`(select count(*) from ${slots} where ${slots.topicId} = ${topics.id})`), asc(topics.id))
     .limit(1);
   return topic ?? null;
 }
@@ -59,7 +60,14 @@ export async function pickTopic(db: Db, alsoExclude: number[] = []) {
 export async function updateSlot(
   db: Db,
   id: number,
-  change: Partial<{ state: SlotState; topicId: number; draftText: string; skipReason: string }>,
+  change: Partial<{
+    state: SlotState;
+    topicId: number;
+    draftText: string;
+    skipReason: string;
+    linkedinPostId: string;
+    publishedAt: Date;
+  }>,
 ): Promise<void> {
   await db.update(slots).set(change).where(eq(slots.id, id));
 }
@@ -75,6 +83,7 @@ export async function listQueue(db: Db, now: Date) {
       state: slots.state,
       draftText: slots.draftText,
       skipReason: slots.skipReason,
+      linkedinPostId: slots.linkedinPostId,
       topic: topics.text,
     })
     .from(slots)
@@ -84,3 +93,65 @@ export async function listQueue(db: Db, now: Date) {
 }
 
 export type QueueItem = Awaited<ReturnType<typeof listQueue>>[number];
+
+export async function getSlot(db: Db, id: number) {
+  const [slot] = await db.select().from(slots).where(eq(slots.id, id));
+  return slot ?? null;
+}
+
+/** Move one slot between states only if it is still in `from`; true if this call made the move. */
+async function transition(db: Db, id: number, from: SlotState, to: SlotState, extra?: { before?: Date }) {
+  const moved = await db
+    .update(slots)
+    .set({ state: to })
+    .where(
+      and(
+        eq(slots.id, id),
+        eq(slots.state, from),
+        extra?.before ? gt(slots.scheduledAt, extra.before) : undefined,
+      ),
+    )
+    .returning({ id: slots.id });
+  return moved.length > 0;
+}
+
+/** Approve a draft. Only a draft awaiting approval whose slot time is still ahead can be approved. */
+export const approveSlot = (db: Db, id: number, now: Date) =>
+  transition(db, id, "awaiting_approval", "approved", { before: now });
+
+/** Claim an approved slot for publishing: exactly one caller wins. */
+export const claimForPublishing = (db: Db, id: number) => transition(db, id, "approved", "publishing");
+
+/** Slots whose time has come and that haven't been settled yet. */
+export async function slotIdsDueForSettling(db: Db, now: Date): Promise<number[]> {
+  const rows = await db
+    .select({ id: slots.id })
+    .from(slots)
+    .where(
+      and(
+        lte(slots.scheduledAt, now),
+        inArray(slots.state, ["planned", "drafting", "awaiting_approval", "approved"]),
+      ),
+    )
+    .orderBy(asc(slots.scheduledAt));
+  return rows.map((row) => row.id);
+}
+
+export async function markTopicUsed(db: Db, topicId: number, now: Date): Promise<void> {
+  await db.update(topics).set({ usedAt: now }).where(eq(topics.id, topicId));
+}
+
+export async function listPublished(db: Db) {
+  return db
+    .select({
+      id: slots.id,
+      publishedAt: slots.publishedAt,
+      linkedinPostId: slots.linkedinPostId,
+      draftText: slots.draftText,
+      topic: topics.text,
+    })
+    .from(slots)
+    .leftJoin(topics, eq(slots.topicId, topics.id))
+    .where(eq(slots.state, "published"))
+    .orderBy(desc(slots.publishedAt));
+}

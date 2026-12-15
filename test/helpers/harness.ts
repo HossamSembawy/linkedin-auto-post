@@ -5,8 +5,9 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { createApp, type JobSource, type Adapters } from "../../src/app";
 import * as schema from "../../src/db/schema";
 import type { Clock } from "../../src/clock";
-import type { LinkedInLogin, LinkedInPort } from "../../src/linkedin";
+import { LinkedInTokenInvalidError, type LinkedInLogin, type LinkedInPort } from "../../src/linkedin";
 import type { LlmPort } from "../../src/llm";
+import { publishJobs } from "../../src/publishing";
 import { weeklyJobs } from "../../src/weekly";
 
 export const TICK_SECRET = "test-tick-secret";
@@ -19,10 +20,22 @@ export function fakeClock(start: string): Clock & { set(iso: string): void } {
 export const OWNER_SUB = "owner-member-id";
 export const BASE_URL = "https://app.test";
 
-/** Fake LinkedIn: tests register what an authorisation code will log in as. */
-export function fakeLinkedIn(): LinkedInPort & { registerLogin(code: string, login: LinkedInLogin): void } {
+export interface FakeLinkedIn extends LinkedInPort {
+  registerLogin(code: string, login: LinkedInLogin): void;
+  /** Every post it was asked to publish, in order. */
+  published: { accessToken: string; authorUrn: string; text: string }[];
+  /** When set, publishing is rejected as LinkedIn would reject a bad token (401/403). */
+  rejectToken: boolean;
+  failWith: Error | null;
+}
+
+/** Fake LinkedIn: tests register what an authorisation code will log in as, and see what was published. */
+export function fakeLinkedIn(): FakeLinkedIn {
   const logins = new Map<string, LinkedInLogin>();
-  return {
+  const fake: FakeLinkedIn = {
+    published: [],
+    rejectToken: false,
+    failWith: null,
     registerLogin: (code, login) => void logins.set(code, login),
     authorizeUrl: (state, redirectUri) =>
       `https://fake-linkedin.test/authorize?${new URLSearchParams({ state, redirect_uri: redirectUri })}`,
@@ -31,7 +44,14 @@ export function fakeLinkedIn(): LinkedInPort & { registerLogin(code: string, log
       if (!login) throw new Error(`unknown code ${code}`);
       return login;
     },
+    publishTextPost: async (post) => {
+      if (fake.rejectToken) throw new LinkedInTokenInvalidError();
+      if (fake.failWith) throw fake.failWith;
+      fake.published.push(post);
+      return { postId: `urn:li:share:${fake.published.length}` };
+    },
   };
+  return fake;
 }
 
 export interface FakeLlm extends LlmPort {
@@ -96,7 +116,10 @@ export async function buildTestApp(
       tokenEncryptionKey: TOKEN_KEY,
       secureCookies: opts.secureCookies ?? false,
     },
-    jobs: opts.jobs ?? [weeklyJobs({ db, llm })],
+    jobs: opts.jobs ?? [
+      weeklyJobs({ db, llm }),
+      publishJobs({ db, linkedin, tokenEncryptionKey: TOKEN_KEY, ownerLinkedinSub: OWNER_SUB }),
+    ],
   });
   return { ...built, clock, linkedin, llm, db };
 }
@@ -128,4 +151,24 @@ export async function signIn(
   const state = new URL(start.headers.location as string).searchParams.get("state");
   const callback = await agent.get("/auth/linkedin/callback").query({ code, state });
   return { agent, start, callback };
+}
+
+type TestApp = Awaited<ReturnType<typeof buildTestApp>>;
+
+/** A built app plus an owner who has signed in, with the clock at `iso`. */
+export async function startAt(iso: string) {
+  const built = await buildTestApp({ startAt: iso });
+  const { agent } = await signIn(built.app, built.linkedin);
+  return { ...built, agent };
+}
+
+/** Moves the fake clock to `iso`, ticks the app, and waits for the background work to finish. */
+export async function tickAt(built: TestApp, iso: string) {
+  built.clock.set(iso);
+  await tick(built.app).expect(202);
+  await built.settled();
+}
+
+export async function queueAt(agent: Awaited<ReturnType<typeof signIn>>["agent"]) {
+  return (await agent.get("/dashboard").expect(200)).text;
 }

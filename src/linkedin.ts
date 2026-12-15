@@ -7,15 +7,57 @@ export interface LinkedInLogin {
   expiresInSeconds: number;
 }
 
+/** LinkedIn rejected the access token (401/403): publishing must stop until the owner logs in again. */
+export class LinkedInTokenInvalidError extends Error {
+  constructor(message = "LinkedIn rejected the access token") {
+    super(message);
+    this.name = "LinkedInTokenInvalidError";
+  }
+}
+
+/** Any other failure talking to LinkedIn. */
+export class LinkedInApiError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LinkedInApiError";
+  }
+}
+
 export interface LinkedInPort {
   authorizeUrl(state: string, redirectUri: string): string;
   exchangeCode(code: string, redirectUri: string): Promise<LinkedInLogin>;
+  /** Publish a text post. Throws LinkedInTokenInvalidError on 401/403, LinkedInApiError otherwise. */
+  publishTextPost(input: { accessToken: string; authorUrn: string; text: string }): Promise<{ postId: string }>;
+}
+
+/** Pinned LinkedIn API version (YYYYMM). Versions are supported for at least a year. */
+export const LINKEDIN_VERSION = "202611";
+
+/**
+ * Escape text for the Posts API "little text format". Every reserved character takes a
+ * backslash, except a `#` that starts a hashtag: plain "#word" is how LinkedIn wants hashtags.
+ */
+export function escapeLittleText(text: string): string {
+  return text
+    .replace(/[\\|{}@[\]()<>*_~]/g, "\\$&")
+    .replace(/#/g, (hash, offset: number, whole: string) => {
+      const before = whole[offset - 1] ?? "";
+      const after = whole[offset + 1] ?? "";
+      const startsHashtag = /[\p{L}\p{N}]/u.test(after) && !/[\p{L}\p{N}]/u.test(before);
+      return startsHashtag ? hash : "\\#";
+    });
 }
 
 export const LINKEDIN_SCOPES = "openid profile w_member_social";
 
 /** Real adapter: LinkedIn's OIDC endpoints. Later tickets add the Posts API methods. */
-export function createLinkedIn(credentials: { clientId: string; clientSecret: string }): LinkedInPort {
+export function createLinkedIn(credentials: {
+  clientId: string;
+  clientSecret: string;
+  /** Override for tests; defaults to LinkedIn's API host. */
+  apiBaseUrl?: string;
+}): LinkedInPort {
+  const apiBaseUrl = credentials.apiBaseUrl ?? "https://api.linkedin.com";
   return {
     authorizeUrl(state, redirectUri) {
       const params = new URLSearchParams({
@@ -55,6 +97,32 @@ export function createLinkedIn(credentials: { clientId: string; clientSecret: st
         accessToken: token.access_token,
         expiresInSeconds: token.expires_in,
       };
+    },
+
+    async publishTextPost({ accessToken, authorUrn, text }) {
+      const res = await fetch(`${apiBaseUrl}/rest/posts`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "linkedin-version": LINKEDIN_VERSION,
+          "x-restli-protocol-version": "2.0.0",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          author: authorUrn,
+          commentary: escapeLittleText(text),
+          visibility: "PUBLIC",
+          distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+          lifecycleState: "PUBLISHED",
+          isReshareDisabledByAuthor: false,
+        }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (res.status === 401 || res.status === 403) throw new LinkedInTokenInvalidError();
+      if (res.status !== 201) throw new LinkedInApiError(`LinkedIn post failed with status ${res.status}`);
+      const postId = res.headers.get("x-restli-id");
+      if (!postId) throw new LinkedInApiError("LinkedIn accepted the post but returned no post ID");
+      return { postId };
     },
   };
 }
