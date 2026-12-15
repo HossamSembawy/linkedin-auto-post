@@ -1,5 +1,13 @@
+import type { CardContent } from "../card";
 import type { TargetRole } from "../settings";
-import { boolean, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, customType, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+
+/** Binary data (the card PNG). node-postgres returns a Buffer and PGlite a Uint8Array; normalise to Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
+  dataType: () => "bytea",
+  fromDriver: (value) => Buffer.from(value),
+  toDriver: (value) => value,
+});
 
 /** One row per job key that has been claimed; the primary key is the run-once guarantee. */
 export const jobRuns = pgTable("job_runs", {
@@ -54,6 +62,9 @@ export const slots = pgTable(
     draftText: text("draft_text"),
     /** Whether the draft closes with the open-to-work line; decided once, when it is drafted. */
     openToWork: boolean("open_to_work").notNull().default(false),
+    /** What the image card shows, including its alt text; the rendered PNG is in `cardImage`. */
+    cardContent: jsonb("card_content").$type<CardContent>(),
+    cardImage: bytea("card_image"),
     /** Why a slot did not go out (skipped, missed or failed), shown in the queue. */
     skipReason: text("skip_reason"),
     /** LinkedIn's URN for the published post, e.g. urn:li:share:123. */

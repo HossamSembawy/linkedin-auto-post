@@ -1,6 +1,7 @@
 import type { Job, JobSource } from "./app";
 import { addDays, cairoLocalToInstant, toCairoLocal, type CalendarDay } from "./cairo-time";
 import type { Db } from "./db";
+import { makeCard } from "./card";
 import { draftCheckedPost, MAX_REWRITES } from "./drafting";
 import type { LlmPort } from "./llm";
 import type { Notifier } from "./notifier";
@@ -73,7 +74,8 @@ export async function draftWeek(db: Db, llm: LlmPort, notifier: Notifier, sunday
         await notifier.draftingFailed(slot.scheduledAt, reason);
         continue;
       }
-      await updateSlot(db, slot.id, { state: "awaiting_approval", draftText: draft.text });
+      const card = await makeCard(llm, { postText: draft.text, topic: topic.text });
+      await updateSlot(db, slot.id, { state: "awaiting_approval", draftText: draft.text, cardContent: card.content, cardImage: card.png });
       drafted++;
     } catch (err) {
       console.error(`drafting slot ${slot.id} failed`, err);

@@ -98,3 +98,28 @@ describe("the Claude adapter's drafting request", () => {
     for (const part of ["platform engineer", "Berlin", "Kubernetes", "My own sample text."]) expect(system).toContain(part);
   });
 });
+
+describe("the Claude adapter's card request", () => {
+  const reply = (card: unknown) => startFakeClaude(JSON.stringify(card));
+
+  it("returns the validated card content and asks for structured JSON, forcing a template when told to", async () => {
+    const fake = (open = await reply({ template: "diagram", headline: "", title: "Request flow", code: "", steps: ["A", "B"], altText: "A to B" }));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    const card = await llm.draftCard({ postText: "A post", topic: "Indexes", template: "diagram" });
+    expect(card).toEqual({ template: "diagram", title: "Request flow", steps: ["A", "B"], altText: "A to B" });
+    expect(fake.bodies[0].output_config.format.type).toBe("json_schema");
+    expect(fake.bodies[0].messages[0].content).toContain('Use the "diagram" template');
+  });
+
+  it("rejects content a card cannot show", async () => {
+    const fake = (open = await reply({ template: "takeaway", headline: "x".repeat(200), title: "", code: "", steps: [], altText: "alt" }));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    await expect(llm.draftCard({ postText: "A post", topic: "Indexes" })).rejects.toThrow(/longer than 160/);
+  });
+
+  it("rejects a card of a different type than the one asked for", async () => {
+    const fake = (open = await reply({ template: "takeaway", headline: "Short", title: "", code: "", steps: [], altText: "alt" }));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    await expect(llm.draftCard({ postText: "A post", topic: "Indexes", template: "code" })).rejects.toThrow(/not the code card/);
+  });
+});

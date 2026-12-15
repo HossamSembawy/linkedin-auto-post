@@ -44,7 +44,7 @@ async function publish(
   const fake = await startFakeLinkedIn(reply);
   open = fake;
   const linkedin = createLinkedIn({ clientId: "id", clientSecret: "secret", apiBaseUrl: fake.url });
-  const result = linkedin.publishTextPost({ accessToken: "tok-123", authorUrn: "urn:li:person:abc", text });
+  const result = linkedin.publishPost({ accessToken: "tok-123", authorUrn: "urn:li:person:abc", text });
   return { fake, result };
 }
 

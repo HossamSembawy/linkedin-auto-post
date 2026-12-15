@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { CARD_TEMPLATES, validateCard, type CardContent, type CardTemplate } from "./card";
 import type { DraftingProfile } from "./settings";
 import { BANNED_PHRASES, HASHTAG_COUNT, MAX_WORDS, MIN_WORDS } from "./post-rules";
 
@@ -22,6 +23,8 @@ export interface LlmPort {
     profile: DraftingProfile;
     feedback?: DraftFeedback;
   }): Promise<string>;
+  /** Content for the post's image card; `template` forces a type, otherwise the model picks the best fit. */
+  draftCard(input: { postText: string; topic: string; template?: CardTemplate }): Promise<CardContent>;
   /** A separate safety review of a finished draft. Throws if no usable verdict comes back. */
   reviewPost(input: { text: string; topic: string; profile: DraftingProfile }): Promise<Verdict>;
 }
@@ -58,6 +61,27 @@ const reviewRules = (p: DraftingProfile) => `You are a strict reviewer of Linked
 - It is not written in the first person, or it opens with a weak first line.
 - It uses jargon that people beyond specialists could not follow.
 Pass it only if none applies. When you fail it, give each reason as one short, specific sentence the writer can act on.`;
+
+const CARD_RULES = `You design a simple image card to go with a LinkedIn post, from the post's own content. Choose the template that fits:
+- "takeaway": one key sentence the post teaches (headline, at most 160 characters).
+- "code": a short, correct code snippet from the post (title up to 60 characters; at most 10 lines of at most 60 characters). Only if the post is about code.
+- "diagram": a simple left-to-right flow of 2 to 5 short steps (each at most 28 characters) with a title up to 60 characters.
+Use only what the post says. Never invent facts, numbers or claims. Write alt text (one sentence, at most 300 characters) describing what the card shows for a screen reader.
+Fill every field of the answer; use an empty string or empty list for fields the chosen template does not use.`;
+
+const CARD_SCHEMA = {
+  type: "object",
+  properties: {
+    template: { type: "string", enum: [...CARD_TEMPLATES] },
+    headline: { type: "string" },
+    title: { type: "string" },
+    code: { type: "string" },
+    steps: { type: "array", items: { type: "string" } },
+    altText: { type: "string" },
+  },
+  required: ["template", "headline", "title", "code", "steps", "altText"],
+  additionalProperties: false,
+} as const;
 
 const VERDICT_SCHEMA = {
   type: "object",
@@ -121,6 +145,28 @@ export function createLlm(options: { apiKey: string; model?: string; baseUrl?: s
         system: `${describeAuthor(profile)}${samplesBlock(profile)}\n\n${styleRules(profile)}${openToWork ? `\n${openToWorkRule(profile)}` : ""}`,
         messages,
       });
+    },
+
+    async draftCard({ postText, topic, template }) {
+      const raw = await ask({
+        system: CARD_RULES,
+        messages: [
+          {
+            role: "user",
+            content: `Topic: ${topic}\n${template ? `Use the "${template}" template.\n` : ""}\nPost:\n${postText}`,
+          },
+        ],
+        format: { type: "json_schema", schema: CARD_SCHEMA },
+      });
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        throw new Error("Claude's card content was not valid JSON");
+      }
+      const card = validateCard(parsed);
+      if (template && card.template !== template) throw new Error(`Claude made a ${card.template} card, not the ${template} card asked for`);
+      return card;
     },
 
     async reviewPost({ text, topic, profile }) {

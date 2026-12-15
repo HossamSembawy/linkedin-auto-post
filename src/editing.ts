@@ -1,10 +1,11 @@
+import { makeCard, type CardTemplate } from "./card";
 import type { Clock } from "./clock";
 import type { Db } from "./db";
 import { draftCheckedPost } from "./drafting";
 import type { LlmPort } from "./llm";
 import { checkPostRules } from "./post-rules";
 import { loadProfile } from "./settings";
-import { EDITABLE_STATES, getSlot, getTopic, pickTopic, replaceDraft } from "./slots";
+import { EDITABLE_STATES, getSlot, getTopic, pickTopic, replaceCard, replaceDraft } from "./slots";
 
 export type EditResult =
   | { status: "ok" }
@@ -40,7 +41,8 @@ async function draftAndReplace(
 ): Promise<EditResult> {
   const draft = await draftCheckedPost(llm, { topic: topicText, openToWork: slot.openToWork, profile: await loadProfile(db) });
   if (!draft.ok) return { status: "rejected", reasons: draft.reasons };
-  const done = await replaceDraft(db, slot.id, clock.now(), { draftText: draft.text, topicId });
+  const card = await makeCard(llm, { postText: draft.text, topic: topicText });
+  const done = await replaceDraft(db, slot.id, clock.now(), { draftText: draft.text, topicId, card });
   return { status: done ? "ok" : "conflict" };
 }
 
@@ -62,4 +64,23 @@ export async function swapTopic(db: Db, llm: LlmPort, id: number, clock: Clock):
   const next = await pickTopic(db, [slot.topicId]);
   if (!next) return { status: "no-topic" };
   return draftAndReplace(db, llm, slot, next.text, clock, next.id);
+}
+
+/** A new card for the draft as it stands; `template` switches the type, otherwise the current type is kept. */
+export async function regenerateCard(
+  db: Db,
+  llm: LlmPort,
+  id: number,
+  clock: Clock,
+  template?: CardTemplate,
+): Promise<EditResult> {
+  const slot = await editableSlot(db, id, clock.now());
+  if (!slot?.draftText) return { status: "conflict" };
+  const topic = slot.topicId !== null ? await getTopic(db, slot.topicId) : null;
+  const card = await makeCard(llm, {
+    postText: slot.draftText,
+    topic: topic?.text ?? "",
+    template: template ?? slot.cardContent?.template,
+  });
+  return { status: (await replaceCard(db, id, clock.now(), card)) ? "ok" : "conflict" };
 }

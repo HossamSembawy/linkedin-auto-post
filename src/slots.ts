@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import { DAY_MS } from "./clock";
 import type { Db } from "./db";
+import type { CardContent } from "./card";
 import { slots, topics, type SlotKind, type SlotState } from "./db/schema";
 
 export interface NewSlot {
@@ -68,6 +69,8 @@ export async function updateSlot(
     topicId: number;
     draftText: string;
     openToWork: boolean;
+    cardContent: CardContent;
+    cardImage: Buffer;
     skipReason: string;
     linkedinPostId: string;
     publishedAt: Date;
@@ -86,6 +89,7 @@ export async function listQueue(db: Db, now: Date) {
       scheduledAt: slots.scheduledAt,
       state: slots.state,
       draftText: slots.draftText,
+      cardContent: slots.cardContent,
       skipReason: slots.skipReason,
       linkedinPostId: slots.linkedinPostId,
       topic: topics.text,
@@ -139,14 +143,31 @@ export async function replaceDraft(
   db: Db,
   id: number,
   now: Date,
-  change: { draftText: string; topicId?: number },
+  change: { draftText: string; topicId?: number; card?: { content: CardContent; png: Buffer } },
 ): Promise<boolean> {
+  const { card, ...rest } = change;
   const done = await db
     .update(slots)
-    .set({ ...change, state: "awaiting_approval" })
+    .set({ ...rest, ...(card ? { cardContent: card.content, cardImage: card.png } : {}), state: "awaiting_approval" })
     .where(and(eq(slots.id, id), inArray(slots.state, EDITABLE_STATES), gt(slots.scheduledAt, now)))
     .returning({ id: slots.id });
   return done.length > 0;
+}
+
+/** Replace only the card, with the same rules and the same return to awaiting approval as a new draft. */
+export async function replaceCard(db: Db, id: number, now: Date, card: { content: CardContent; png: Buffer }): Promise<boolean> {
+  const done = await db
+    .update(slots)
+    .set({ cardContent: card.content, cardImage: card.png, state: "awaiting_approval" })
+    .where(and(eq(slots.id, id), inArray(slots.state, EDITABLE_STATES), gt(slots.scheduledAt, now)))
+    .returning({ id: slots.id });
+  return done.length > 0;
+}
+
+/** A slot's card: the PNG and what it shows. Kept apart from the slot rows so listing the queue never loads images. */
+export async function getCard(db: Db, id: number): Promise<{ png: Buffer; content: CardContent } | null> {
+  const [row] = await db.select({ png: slots.cardImage, content: slots.cardContent }).from(slots).where(eq(slots.id, id));
+  return row?.png && row.content ? { png: row.png, content: row.content } : null;
 }
 
 /** The owner skips a slot. Only before its time and before a draft is in flight or published. */

@@ -2,8 +2,9 @@ import express, { Router, type Request, type Response } from "express";
 import type { AppDeps } from "./app";
 import { DAY_MS } from "./clock";
 import type { SessionPayload } from "./auth-routes";
-import { editableSlot, editDraft, regenerateDraft, swapTopic, type EditResult } from "./editing";
-import { approveSlot, getSlot, listPublished, listQueue, skipSlot, unapproveSlot } from "./slots";
+import { CARD_TEMPLATES, type CardTemplate } from "./card";
+import { editableSlot, editDraft, regenerateCard, regenerateDraft, swapTopic, type EditResult } from "./editing";
+import { approveSlot, getCard, getSlot, listPublished, listQueue, skipSlot, unapproveSlot } from "./slots";
 import { loadTokenStatus } from "./token-store";
 import { addTopic, deleteTopic, editTopic, listTopics, toggleTopic, type TopicChange } from "./topics";
 import { loadProfile, parseProfileForm, saveProfile } from "./settings";
@@ -100,6 +101,29 @@ export function dashboardRoutes(deps: AppDeps): Router {
   router.post("/dashboard/slots/:id/swap-topic", async (req, res) => {
     const id = idParam(req);
     await attempt(res, async () => (id === null ? { status: "conflict" } : swapTopic(deps.db, deps.adapters.llm, id, deps.clock)));
+  });
+
+  router.get("/dashboard/slots/:id/card.png", async (req, res) => {
+    const id = idParam(req);
+    const card = id === null ? null : await getCard(deps.db, id);
+    if (!card) {
+      res.status(404).type("text").send("No card.");
+      return;
+    }
+    // The card can be regenerated under the same address, so it must never be cached.
+    res.set("cache-control", "no-store").type("png").send(card.png);
+  });
+
+  router.post("/dashboard/slots/:id/card", express.urlencoded({ extended: false, limit: "1kb" }), async (req, res) => {
+    const id = idParam(req);
+    const asked = typeof req.body?.template === "string" ? req.body.template : undefined;
+    if (asked !== undefined && !(CARD_TEMPLATES as readonly string[]).includes(asked)) {
+      res.status(422).type("html").send(messagePage("Not changed", [`Unknown card type. Choose one of: ${CARD_TEMPLATES.join(", ")}.`]));
+      return;
+    }
+    await attempt(res, async () =>
+      id === null ? { status: "conflict" } : regenerateCard(deps.db, deps.adapters.llm, id, deps.clock, asked as CardTemplate | undefined),
+    );
   });
 
   router.post("/dashboard/slots/:id/unapprove", async (req, res) => {

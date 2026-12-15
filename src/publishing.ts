@@ -2,7 +2,7 @@ import type { Job, JobSource } from "./app";
 import type { Db } from "./db";
 import type { Notifier } from "./notifier";
 import { LinkedInTokenInvalidError, type LinkedInPort } from "./linkedin";
-import { claimForPublishing, getSlot, markTopicUsed, slotIdsDueForSettling, updateSlot } from "./slots";
+import { claimForPublishing, getCard, getSlot, markTopicUsed, slotIdsDueForSettling, updateSlot } from "./slots";
 import { loadAccessToken, loadTokenStatus, markTokenInvalid } from "./token-store";
 
 /** A tick that reaches an approved slot later than this after its time marks it missed instead. */
@@ -65,12 +65,14 @@ async function settleSlot(deps: PublishDeps, slotId: number, now: Date): Promise
     return;
   }
 
+  const card = await getCard(db, slotId);
   let postId: string;
   try {
-    ({ postId } = await deps.linkedin.publishTextPost({
+    ({ postId } = await deps.linkedin.publishPost({
       accessToken,
       authorUrn: `urn:li:person:${deps.ownerLinkedinSub}`,
       text: slot.draftText,
+      image: card ? { png: card.png, altText: card.content.altText } : undefined,
     }));
   } catch (err) {
     if (err instanceof LinkedInTokenInvalidError) {

@@ -5,9 +5,10 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { createApp, type JobSource, type Adapters } from "../../src/app";
 import * as schema from "../../src/db/schema";
 import type { Clock } from "../../src/clock";
-import { LinkedInTokenInvalidError, type LinkedInLogin, type LinkedInPort } from "../../src/linkedin";
+import { LinkedInApiError, LinkedInTokenInvalidError, type LinkedInLogin, type LinkedInPort } from "../../src/linkedin";
 import type { DraftingProfile } from "../../src/settings";
 import type { DraftFeedback, LlmPort, Verdict } from "../../src/llm";
+import type { CardContent, CardTemplate } from "../../src/card";
 import { createNotifier, notificationJobs, type TelegramPort } from "../../src/notifier";
 import { publishJobs } from "../../src/publishing";
 import { topicAlertJobs } from "../../src/topics";
@@ -26,7 +27,9 @@ export const BASE_URL = "https://app.test";
 export interface FakeLinkedIn extends LinkedInPort {
   registerLogin(code: string, login: LinkedInLogin): void;
   /** Every post it was asked to publish, in order. */
-  published: { accessToken: string; authorUrn: string; text: string }[];
+  published: { accessToken: string; authorUrn: string; text: string; image?: { png: Buffer; altText: string } }[];
+  /** When set, an image upload fails: nothing is published, as the real adapter guarantees. */
+  failImage: boolean;
   /** When set, publishing is rejected as LinkedIn would reject a bad token (401/403). */
   rejectToken: boolean;
   failWith: Error | null;
@@ -38,6 +41,7 @@ export function fakeLinkedIn(): FakeLinkedIn {
   const fake: FakeLinkedIn = {
     published: [],
     rejectToken: false,
+    failImage: false,
     failWith: null,
     registerLogin: (code, login) => void logins.set(code, login),
     authorizeUrl: (state, redirectUri) =>
@@ -47,8 +51,9 @@ export function fakeLinkedIn(): FakeLinkedIn {
       if (!login) throw new Error(`unknown code ${code}`);
       return login;
     },
-    publishTextPost: async (post) => {
+    publishPost: async (post) => {
       if (fake.rejectToken) throw new LinkedInTokenInvalidError();
+      if (fake.failImage && post.image) throw new LinkedInApiError("LinkedIn image upload failed (upload: status 500). No post was created.");
       if (fake.failWith) throw fake.failWith;
       fake.published.push(post);
       return { postId: `urn:li:share:${fake.published.length}` };
@@ -70,6 +75,10 @@ export interface FakeLlm extends LlmPort {
   profiles: DraftingProfile[];
   /** The rewrite feedback sent with each request, in order (undefined for a first draft). */
   feedback: (DraftFeedback | undefined)[];
+  /** What it was asked to make a card from, in order (template is the forced type, if any). */
+  cards: { postText: string; topic: string; template?: CardTemplate }[];
+  /** When set, making a card fails with this error. */
+  failCardWith: Error | null;
   /** Every text it was asked to review, in order. */
   reviewed: string[];
   /** Texts to return from the next requests, in order; after they run out it writes a valid post. */
@@ -93,6 +102,8 @@ export function fakeLlm(): FakeLlm {
     openToWork: [],
     profiles: [],
     feedback: [],
+    cards: [],
+    failCardWith: null,
     reviewed: [],
     draftQueue: [],
     verdictQueue: [],
@@ -113,6 +124,20 @@ export function fakeLlm(): FakeLlm {
       }
       if (fake.failWith) throw fake.failWith;
       return fake.draftQueue.shift() ?? fake.fixedText ?? validPost(`Draft about ${topic}`);
+    },
+    draftCard: async (input) => {
+      fake.cards.push(input);
+      if (fake.failCardWith) throw fake.failCardWith;
+      const n = fake.cards.length; // each card differs, so a regenerated image can be told from the old one
+      const template = input.template ?? "takeaway";
+      const altText = `A ${template} card about ${input.topic} (${n})`;
+      const content: CardContent =
+        template === "code"
+          ? { template, title: `Snippet ${n}`, code: `const n = ${n};`, altText }
+          : template === "diagram"
+            ? { template, title: `Flow ${n}`, steps: ["In", "Process", "Out"], altText }
+            : { template, headline: `Takeaway number ${n}`, altText };
+      return content;
     },
     reviewPost: async ({ text }) => {
       fake.reviewed.push(text);

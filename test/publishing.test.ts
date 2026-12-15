@@ -63,6 +63,7 @@ describe("publishing at the slot time", () => {
         accessToken: "access-token-1",
         authorUrn: `urn:li:person:${OWNER_SUB}`,
         text: validPost(`Draft about ${t.llm.topics[0]}`),
+        image: { png: expect.any(Buffer), altText: expect.stringContaining("card about") },
       },
     ]);
     expect(stateCount(await queueAt(t.agent), "published")).toBe(1);

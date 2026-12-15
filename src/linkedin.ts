@@ -23,11 +23,19 @@ export class LinkedInApiError extends Error {
   }
 }
 
+export interface PostInput {
+  accessToken: string;
+  authorUrn: string;
+  text: string;
+  /** A PNG to attach, with the alt text screen readers announce. */
+  image?: { png: Buffer; altText: string };
+}
+
 export interface LinkedInPort {
   authorizeUrl(state: string, redirectUri: string): string;
   exchangeCode(code: string, redirectUri: string): Promise<LinkedInLogin>;
-  /** Publish a text post. Throws LinkedInTokenInvalidError on 401/403, LinkedInApiError otherwise. */
-  publishTextPost(input: { accessToken: string; authorUrn: string; text: string }): Promise<{ postId: string }>;
+  /** Publish a post, with its image if given (uploaded first). Throws LinkedInTokenInvalidError on 401/403, LinkedInApiError otherwise. */
+  publishPost(input: PostInput): Promise<{ postId: string }>;
 }
 
 /** Where a published post can be viewed. */
@@ -102,22 +110,29 @@ export function createLinkedIn(credentials: {
       };
     },
 
-    async publishTextPost({ accessToken, authorUrn, text }) {
+    async publishPost({ accessToken, authorUrn, text, image }) {
+      const headers = {
+        authorization: `Bearer ${accessToken}`,
+        "linkedin-version": LINKEDIN_VERSION,
+        "x-restli-protocol-version": "2.0.0",
+        "content-type": "application/json",
+      };
+
+      // Image first, so that no post exists unless the image did upload: never a text-only fallback.
+      let imageUrn: string | undefined;
+      if (image) imageUrn = await uploadImage({ apiBaseUrl, accessToken, headers, authorUrn, png: image.png });
+
       let res: Response;
       try {
         res = await fetch(`${apiBaseUrl}/rest/posts`, {
           method: "POST",
-          headers: {
-            authorization: `Bearer ${accessToken}`,
-            "linkedin-version": LINKEDIN_VERSION,
-            "x-restli-protocol-version": "2.0.0",
-            "content-type": "application/json",
-          },
+          headers,
           body: JSON.stringify({
             author: authorUrn,
             commentary: escapeLittleText(text),
             visibility: "PUBLIC",
             distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+            ...(image && imageUrn ? { content: { media: { id: imageUrn, altText: image.altText } } } : {}),
             lifecycleState: "PUBLISHED",
             isReshareDisabledByAuthor: false,
           }),
@@ -137,4 +152,48 @@ export function createLinkedIn(credentials: {
       return { postId };
     },
   };
+}
+
+/** Images API: initialize the upload, then PUT the bytes. Returns the image URN to attach to a post. */
+async function uploadImage(opts: {
+  apiBaseUrl: string;
+  accessToken: string;
+  headers: Record<string, string>;
+  authorUrn: string;
+  png: Buffer;
+}): Promise<string> {
+  const failed = (step: string, detail: string) => new LinkedInApiError(`LinkedIn image upload failed (${step}: ${detail}). No post was created.`);
+  const call = async (step: string, run: () => Promise<Response>) => {
+    let res: Response;
+    try {
+      res = await run();
+    } catch (err) {
+      throw failed(step, err instanceof Error ? err.message : String(err));
+    }
+    if (res.status === 401 || res.status === 403) throw new LinkedInTokenInvalidError();
+    return res;
+  };
+
+  const init = await call("initialize", () =>
+    fetch(`${opts.apiBaseUrl}/rest/images?action=initializeUpload`, {
+      method: "POST",
+      headers: opts.headers,
+      body: JSON.stringify({ initializeUploadRequest: { owner: opts.authorUrn } }),
+      signal: AbortSignal.timeout(30_000),
+    }),
+  );
+  if (!init.ok) throw failed("initialize", `status ${init.status}`);
+  const { value } = (await init.json().catch(() => ({}))) as { value?: { uploadUrl?: string; image?: string } };
+  if (!value?.uploadUrl || !value.image) throw failed("initialize", "no upload URL in the answer");
+
+  const upload = await call("upload", () =>
+    fetch(value.uploadUrl!, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${opts.accessToken}` },
+      body: new Uint8Array(opts.png),
+      signal: AbortSignal.timeout(60_000),
+    }),
+  );
+  if (upload.status !== 200 && upload.status !== 201) throw failed("upload", `status ${upload.status}`);
+  return value.image;
 }

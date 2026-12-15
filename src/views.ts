@@ -1,6 +1,7 @@
 import { formatCairoSlot } from "./cairo-time";
 import { linkedinPostUrl } from "./linkedin";
 import { splitPreview } from "./preview";
+import { CARD_TEMPLATES } from "./card";
 import { LOW_TOPIC_THRESHOLD, type TopicRow } from "./topics";
 import { MAX_SAMPLES, MIN_SAMPLES, type DraftingProfile } from "./settings";
 import { EDITABLE_STATES, type PublishedPost, type QueueItem } from "./slots";
@@ -29,6 +30,7 @@ function page(title: string, body: string): string {
   .see-more { color: #0a66c2; font-weight: 600; }
   .preview-folded { opacity: .55; }
   .hint { color: #57606a; font-size: .8rem; margin: .5rem 0 0; }
+  img.card { display: block; max-width: 100%; height: auto; border-radius: .5rem; margin-top: .75rem; }
   .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
   .actions form { margin: 0; }
   .secondary { background: #fff; color: #0a66c2; border: 1px solid #0a66c2; }
@@ -85,7 +87,18 @@ function slotCard(item: QueueItem): string {
   const action = (name: string, label: string) =>
     `<form method="post" action="/dashboard/slots/${item.id}/${name}"><button type="submit" class="secondary">${label}</button></form>`;
   const hasDraft = EDITABLE_STATES.includes(item.state);
+  const cardImg = item.cardContent
+    ? `<img class="card" src="/dashboard/slots/${item.id}/card.png" alt="${escapeHtml(item.cardContent.altText)}" data-card-template="${item.cardContent.template}" width="600">`
+    : "";
+  const cardForm = (label: string, template?: string) =>
+    `<form method="post" action="/dashboard/slots/${item.id}/card">${template ? `<input type="hidden" name="template" value="${template}">` : ""}<button type="submit" class="secondary">${label}</button></form>`;
+  const cardActions =
+    hasDraft && item.cardContent
+      ? cardForm("New card") +
+        CARD_TEMPLATES.filter((t) => t !== item.cardContent?.template).map((t) => cardForm(`Card: ${t}`, t)).join("")
+      : "";
   const actions = [
+    cardActions,
     item.state === "approved" ? action("unapprove", "Un-approve") : "",
     hasDraft ? `<a class="button secondary" href="/dashboard/slots/${item.id}/edit">Edit</a>` : "",
     hasDraft ? action("regenerate", "Regenerate") : "",
@@ -99,7 +112,7 @@ function slotCard(item: QueueItem): string {
   return `<article class="slot" data-slot="${item.id}">
 <h2>${escapeHtml(formatCairoSlot(item.scheduledAt))}</h2>
 <p class="meta">${kind}${topic} &middot; <span class="state state-${item.state}">${escapeHtml(stateLabel(item.state))}</span></p>
-${body}${reason}${link}<div class="actions">${approve}${actions}</div>
+${body}${cardImg}${reason}${link}<div class="actions">${approve}${actions}</div>
 </article>`;
 }
 
