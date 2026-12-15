@@ -50,7 +50,7 @@ export function escapeLittleText(text: string): string {
 
 export const LINKEDIN_SCOPES = "openid profile w_member_social";
 
-/** Real adapter: LinkedIn's OIDC endpoints. Later tickets add the Posts API methods. */
+/** Real adapter: LinkedIn's OIDC login and the Posts API. */
 export function createLinkedIn(credentials: {
   clientId: string;
   clientSecret: string;
@@ -100,24 +100,33 @@ export function createLinkedIn(credentials: {
     },
 
     async publishTextPost({ accessToken, authorUrn, text }) {
-      const res = await fetch(`${apiBaseUrl}/rest/posts`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          "linkedin-version": LINKEDIN_VERSION,
-          "x-restli-protocol-version": "2.0.0",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          author: authorUrn,
-          commentary: escapeLittleText(text),
-          visibility: "PUBLIC",
-          distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
-          lifecycleState: "PUBLISHED",
-          isReshareDisabledByAuthor: false,
-        }),
-        signal: AbortSignal.timeout(30_000),
-      });
+      let res: Response;
+      try {
+        res = await fetch(`${apiBaseUrl}/rest/posts`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${accessToken}`,
+            "linkedin-version": LINKEDIN_VERSION,
+            "x-restli-protocol-version": "2.0.0",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            author: authorUrn,
+            commentary: escapeLittleText(text),
+            visibility: "PUBLIC",
+            distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+            lifecycleState: "PUBLISHED",
+            isReshareDisabledByAuthor: false,
+          }),
+          signal: AbortSignal.timeout(30_000),
+        });
+      } catch (err) {
+        // The request may have reached LinkedIn before the connection failed or timed out.
+        throw new LinkedInApiError(
+          `No clear answer from LinkedIn (${err instanceof Error ? err.message : String(err)}). ` +
+            "The post may or may not be live: check LinkedIn before posting it by hand.",
+        );
+      }
       if (res.status === 401 || res.status === 403) throw new LinkedInTokenInvalidError();
       if (res.status !== 201) throw new LinkedInApiError(`LinkedIn post failed with status ${res.status}`);
       const postId = res.headers.get("x-restli-id");

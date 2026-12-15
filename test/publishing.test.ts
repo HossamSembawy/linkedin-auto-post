@@ -94,13 +94,27 @@ describe("publishing at the slot time", () => {
     expect(t.linkedin.published).toHaveLength(1);
   });
 
+  it("publishes exactly at the end of the grace window and misses one second later", async () => {
+    const t = await draftedWeek();
+    await approve(t, t.sunday);
+    await tickAt(t, "2026-01-18T07:30:00Z");
+    expect(t.linkedin.published).toHaveLength(1);
+
+    const u = await draftedWeek();
+    await approve(u, u.sunday);
+    await tickAt(u, "2026-01-18T07:30:01Z");
+    expect(u.linkedin.published).toHaveLength(0);
+  });
+
   it("marks an approved slot missed, unpublished, when the tick arrives after the grace window", async () => {
     const t = await draftedWeek();
     await approve(t, t.sunday);
     await tickAt(t, "2026-01-18T07:31:00Z");
 
     expect(t.linkedin.published).toHaveLength(0);
-    expect(stateCount(await queueAt(t.agent), "missed")).toBe(1);
+    const html = await queueAt(t.agent);
+    expect(stateCount(html, "missed")).toBe(1);
+    expect(html).toContain("more than 30 minutes after its time");
   });
 
   it("skips a draft that was never approved, with the reason, and publishes nothing", async () => {

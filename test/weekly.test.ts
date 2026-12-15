@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { queueAt as queuePage, startAt, tickAt } from "./helpers/harness";
-
-const queueAt = (_built: unknown, agent: Parameters<typeof queuePage>[0]) => queuePage(agent);
+import { queueAt, startAt, tickAt } from "./helpers/harness";
 
 const slotCount = (html: string) => (html.match(/data-slot=/g) ?? []).length;
 
@@ -12,7 +10,7 @@ describe("weekly plan", () => {
     await tickAt(t, "2026-01-14T10:15:00Z");
     await tickAt(t, "2026-01-15T10:00:00Z");
 
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(slotCount(html)).toBe(3);
     expect(html).toContain("Sunday 18 Jan, 09:00");
     expect(html).toContain("Tuesday 20 Jan, 09:00");
@@ -24,7 +22,7 @@ describe("weekly plan", () => {
     const t = await startAt("2026-04-23T10:00:00Z");
     await tickAt(t, "2026-04-23T10:00:00Z");
 
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(html).toContain("Sunday 26 Apr, 09:00");
     expect(html).toContain("Tuesday 28 Apr, 09:00");
     expect(html).toContain("Wednesday 29 Apr, 09:00");
@@ -35,7 +33,7 @@ describe("weekly plan", () => {
     const t = await startAt("2026-10-29T10:00:00Z");
     await tickAt(t, "2026-10-29T10:00:00Z");
 
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(html).toContain("Sunday 1 Nov, 09:00");
     expect(html).toContain("Wednesday 4 Nov, 09:00");
   });
@@ -44,7 +42,7 @@ describe("weekly plan", () => {
     const t = await startAt("2026-01-18T10:00:00Z");
     await tickAt(t, "2026-01-18T10:00:00Z");
 
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(html).toContain("Sunday 25 Jan, 09:00");
   });
 
@@ -53,7 +51,7 @@ describe("weekly plan", () => {
     const t = await startAt("2026-01-17T22:30:00Z");
     await tickAt(t, "2026-01-17T22:30:00Z");
 
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(html).toContain("Sunday 25 Jan, 09:00");
     expect(html).not.toContain("Sunday 18 Jan");
   });
@@ -66,7 +64,7 @@ describe("Friday drafting", () => {
     const t = await startAt(FRIDAY_18_CAIRO);
     await tickAt(t, FRIDAY_18_CAIRO);
 
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(html.match(/awaiting approval/g)).toHaveLength(2);
     expect(html.match(/Draft about /g)).toHaveLength(2);
     expect(html).toMatch(/<article[^>]*>(?:(?!<\/article>)[\s\S])*hs\.dhikr(?:(?!<\/article>)[\s\S])*>planned</);
@@ -84,7 +82,7 @@ describe("Friday drafting", () => {
     await tickAt(t, "2026-01-16T15:59:00Z");
 
     expect(t.llm.topics).toHaveLength(0);
-    expect(await queueAt(t, t.agent)).not.toContain("awaiting approval");
+    expect(await queueAt(t.agent)).not.toContain("awaiting approval");
   });
 
   it("still drafts on Saturday if Friday's tick was missed", async () => {
@@ -123,7 +121,7 @@ describe("Friday drafting", () => {
 
     expect(t.llm.topics).toHaveLength(2);
     expect(new Set(t.llm.topics).size).toBe(2);
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(html.match(/>skipped</g)).toHaveLength(1);
     expect(html.match(/awaiting approval/g)).toHaveLength(1);
   });
@@ -143,7 +141,7 @@ describe("Friday drafting", () => {
     t.llm.failWith = new Error("model unavailable");
     await tickAt(t, FRIDAY_18_CAIRO);
 
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(html.match(/>skipped</g)).toHaveLength(2);
     expect(html).toContain("Drafting failed: model unavailable");
   });
@@ -162,7 +160,7 @@ describe("LinkedIn-style preview", () => {
     t.llm.fixedText = "word ".repeat(80).trim();
     await tickAt(t, FRIDAY);
 
-    const preview = previewOf(await queueAt(t, t.agent));
+    const preview = previewOf(await queueAt(t.agent));
     expect(preview.seeMore).toBe(true);
     expect(preview.visible!.length).toBeLessThanOrEqual(210);
     expect(preview.visible!.length).toBeGreaterThan(150);
@@ -174,7 +172,7 @@ describe("LinkedIn-style preview", () => {
     t.llm.fixedText = "Hook line\nsecond line\nthird line\nfourth line";
     await tickAt(t, FRIDAY);
 
-    const preview = previewOf(await queueAt(t, t.agent));
+    const preview = previewOf(await queueAt(t.agent));
     expect(preview.visible).toContain("third line");
     expect(preview.visible).not.toContain("fourth line");
     expect(preview.folded).toContain("fourth line");
@@ -185,7 +183,7 @@ describe("LinkedIn-style preview", () => {
     t.llm.fixedText = "A short post.";
     await tickAt(t, FRIDAY);
 
-    const preview = previewOf(await queueAt(t, t.agent));
+    const preview = previewOf(await queueAt(t.agent));
     expect(preview.visible).toBe("A short post.");
     expect(preview.seeMore).toBe(false);
   });
@@ -195,7 +193,7 @@ describe("LinkedIn-style preview", () => {
     t.llm.fixedText = "<script>alert(1)</script> hello";
     await tickAt(t, FRIDAY);
 
-    const html = await queueAt(t, t.agent);
+    const html = await queueAt(t.agent);
     expect(html).not.toContain("<script>alert(1)");
     expect(html).toContain("&lt;script&gt;");
   });

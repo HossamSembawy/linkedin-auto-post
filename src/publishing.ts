@@ -41,7 +41,7 @@ async function settleSlot(deps: PublishDeps, slotId: number, now: Date): Promise
   if (now.getTime() > slot.scheduledAt.getTime() + PUBLISH_GRACE_MS) {
     await updateSlot(db, slotId, {
       state: "missed",
-      skipReason: "The scheduler only reached this slot more than 30 minutes after its time, so it was not published.",
+      skipReason: `The scheduler only reached this slot more than ${PUBLISH_GRACE_MS / 60_000} minutes after its time, so it was not published.`,
     });
     return;
   }
@@ -60,14 +60,13 @@ async function settleSlot(deps: PublishDeps, slotId: number, now: Date): Promise
     return;
   }
 
+  let postId: string;
   try {
-    const { postId } = await deps.linkedin.publishTextPost({
+    ({ postId } = await deps.linkedin.publishTextPost({
       accessToken,
       authorUrn: `urn:li:person:${deps.ownerLinkedinSub}`,
       text: slot.draftText,
-    });
-    await updateSlot(db, slotId, { state: "published", linkedinPostId: postId, publishedAt: now });
-    if (slot.topicId !== null) await markTopicUsed(db, slot.topicId, now);
+    }));
   } catch (err) {
     if (err instanceof LinkedInTokenInvalidError) {
       await markTokenInvalid(db, now);
@@ -76,5 +75,15 @@ async function settleSlot(deps: PublishDeps, slotId: number, now: Date): Promise
       console.error(`publishing slot ${slotId} failed`, err);
       await fail(`LinkedIn error: ${err instanceof Error ? err.message : String(err)}`);
     }
+    return;
+  }
+
+  // From here the post is live. Never mark the slot failed: that invites posting it again by hand.
+  try {
+    await updateSlot(db, slotId, { state: "published", linkedinPostId: postId, publishedAt: now });
+    if (slot.topicId !== null) await markTopicUsed(db, slot.topicId, now);
+  } catch (err) {
+    console.error(`slot ${slotId} IS LIVE on LinkedIn as ${postId}, but recording it failed`, err);
+    throw err;
   }
 }

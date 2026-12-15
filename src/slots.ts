@@ -155,3 +155,5 @@ export async function listPublished(db: Db) {
     .where(eq(slots.state, "published"))
     .orderBy(desc(slots.publishedAt));
 }
+
+export type PublishedPost = Awaited<ReturnType<typeof listPublished>>[number];

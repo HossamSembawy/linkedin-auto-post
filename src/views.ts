@@ -1,8 +1,6 @@
 import { formatCairoSlot } from "./cairo-time";
 import { splitPreview } from "./preview";
-import type { QueueItem } from "./slots";
-
-type PublishedPost = Awaited<ReturnType<typeof import("./slots").listPublished>>[number];
+import type { PublishedPost, QueueItem } from "./slots";
 
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

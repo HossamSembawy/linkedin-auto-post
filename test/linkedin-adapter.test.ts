@@ -11,13 +11,17 @@ interface Captured {
 }
 
 /** A stand-in for api.linkedin.com that records requests and replies as told. */
-async function startFakeLinkedIn(reply: { status: number; headers?: Record<string, string> }) {
+async function startFakeLinkedIn(reply: { status: number; headers?: Record<string, string>; drop?: boolean }) {
   const requests: Captured[] = [];
   const server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       requests.push({ method: req.method, url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : null });
+      if (reply.drop) {
+        req.socket.destroy(); // the connection dies after LinkedIn has the request
+        return;
+      }
       res.writeHead(reply.status, reply.headers);
       res.end();
     });
@@ -34,7 +38,7 @@ afterEach(async () => {
 });
 
 async function publish(
-  reply: { status: number; headers?: Record<string, string> },
+  reply: { status: number; headers?: Record<string, string>; drop?: boolean },
   text = "Hello",
 ) {
   const fake = await startFakeLinkedIn(reply);
@@ -102,6 +106,12 @@ describe("LinkedIn adapter: publishing a text post", () => {
     const { result } = await publish({ status: 500 });
     await expect(result).rejects.toBeInstanceOf(LinkedInApiError);
     await expect(result).rejects.not.toBeInstanceOf(LinkedInTokenInvalidError);
+  });
+
+  it("says the post may be live when the connection fails after the request was sent", async () => {
+    const { result } = await publish({ status: 201, drop: true });
+    await expect(result).rejects.toBeInstanceOf(LinkedInApiError);
+    await expect(result).rejects.toThrow(/may or may not be live/);
   });
 
   it("treats a success with no post ID as an error, since the post can't be linked", async () => {

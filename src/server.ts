@@ -25,7 +25,7 @@ const { app, settled } = createApp({
   db,
   clock: systemClock,
   config,
-  // Remaining adapters (GitHub) and job sources are wired in by later tickets.
+  // The GitHub adapter is wired in by a later ticket.
   adapters: {
     linkedin,
     llm,

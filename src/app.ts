@@ -90,7 +90,9 @@ export function createApp(deps: AppDeps): { app: Express; settled: () => Promise
       res.status(401).json({ error: "unauthorized" });
       return;
     }
-    const work = runDueJobs().finally(() => pending.delete(work));
+    const work: Promise<void> = runDueJobs()
+      .catch((err) => console.error("tick failed", err)) // e.g. a job source could not read the database
+      .finally(() => pending.delete(work));
     pending.add(work);
     res.status(202).json({ accepted: true });
   });
