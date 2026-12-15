@@ -1,10 +1,11 @@
-import { Router } from "express";
+import express, { Router, type Request, type Response } from "express";
 import type { AppDeps } from "./app";
 import { DAY_MS } from "./clock";
 import type { SessionPayload } from "./auth-routes";
-import { approveSlot, listPublished, listQueue } from "./slots";
+import { editDraft, regenerateDraft, swapTopic, type EditResult } from "./editing";
+import { approveSlot, getSlot, listPublished, listQueue, skipSlot, unapproveSlot } from "./slots";
 import { loadTokenStatus } from "./token-store";
-import { dashboardPage, historyPage } from "./views";
+import { dashboardPage, editPage, historyPage, messagePage } from "./views";
 
 /** Owner-only pages. Mount after authRoutes, which guards everything under /dashboard. */
 export function dashboardRoutes(deps: AppDeps): Router {
@@ -28,6 +29,86 @@ export function dashboardRoutes(deps: AppDeps): Router {
       return;
     }
     res.redirect("/dashboard");
+  });
+
+  const CONFLICT = "This can't be changed any more: it isn't awaiting approval or approved, or its time has passed.";
+  const slotId = (req: Request) => {
+    const id = Number(req.params.id);
+    return Number.isInteger(id) ? id : null;
+  };
+
+  /** Turns the outcome of a change into a response; failures never leave a half-changed slot. */
+  const respond = (res: Response, result: EditResult) => {
+    switch (result.status) {
+      case "ok":
+        res.redirect("/dashboard");
+        return;
+      case "conflict":
+        res.status(409).type("text").send(CONFLICT);
+        return;
+      case "no-topic":
+        res.status(409).type("text").send("No unused topics left to swap to. Add more topics.");
+        return;
+      case "rejected":
+        res.status(422).type("html").send(
+          messagePage("Not changed", ["The new draft did not pass the safety check, so the slot keeps its current draft:", ...result.reasons]),
+        );
+    }
+  };
+
+  /** Runs a change that calls the AI; an AI failure is reported, never left as an unhandled rejection. */
+  const attempt = async (res: Response, change: () => Promise<EditResult>) => {
+    try {
+      respond(res, await change());
+    } catch (err) {
+      console.error("changing a draft failed", err);
+      res.status(502).type("html").send(
+        messagePage("Not changed", [`The AI service failed (${err instanceof Error ? err.message : String(err)}). The slot keeps its current draft.`]),
+      );
+    }
+  };
+
+  router.get("/dashboard/slots/:id/edit", async (req, res) => {
+    const id = slotId(req);
+    const slot = id === null ? null : await getSlot(deps.db, id);
+    if (!slot?.draftText || !["awaiting_approval", "approved"].includes(slot.state)) {
+      res.status(409).type("text").send(CONFLICT);
+      return;
+    }
+    res.type("html").send(editPage({ id: slot.id, scheduledAt: slot.scheduledAt, text: slot.draftText, errors: [] }));
+  });
+
+  router.post("/dashboard/slots/:id/edit", express.urlencoded({ extended: false, limit: "50kb" }), async (req, res) => {
+    const id = slotId(req);
+    const text = typeof req.body?.text === "string" ? req.body.text : "";
+    const result = id === null ? ({ status: "conflict" } as const) : await editDraft(deps.db, id, text, deps.clock.now());
+    if (result.status === "rejected" && id !== null) {
+      const slot = await getSlot(deps.db, id);
+      res.status(422).type("html").send(editPage({ id, scheduledAt: slot!.scheduledAt, text, errors: result.reasons }));
+      return;
+    }
+    respond(res, result);
+  });
+
+  router.post("/dashboard/slots/:id/regenerate", async (req, res) => {
+    const id = slotId(req);
+    await attempt(res, async () => (id === null ? { status: "conflict" } : regenerateDraft(deps.db, deps.adapters.llm, id, deps.clock.now())));
+  });
+
+  router.post("/dashboard/slots/:id/swap-topic", async (req, res) => {
+    const id = slotId(req);
+    await attempt(res, async () => (id === null ? { status: "conflict" } : swapTopic(deps.db, deps.adapters.llm, id, deps.clock.now())));
+  });
+
+  router.post("/dashboard/slots/:id/unapprove", async (req, res) => {
+    const id = slotId(req);
+    respond(res, { status: id !== null && (await unapproveSlot(deps.db, id, deps.clock.now())) ? "ok" : "conflict" });
+  });
+
+  router.post("/dashboard/slots/:id/skip", async (req, res) => {
+    const id = slotId(req);
+    const skipped = id !== null && (await skipSlot(deps.db, id, deps.clock.now(), "Skipped by the owner."));
+    respond(res, { status: skipped ? "ok" : "conflict" });
   });
 
   router.get("/dashboard/history", async (_req, res) => {

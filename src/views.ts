@@ -27,6 +27,11 @@ function page(title: string, body: string): string {
   .see-more { color: #0a66c2; font-weight: 600; }
   .preview-folded { opacity: .55; }
   .hint { color: #57606a; font-size: .8rem; margin: .5rem 0 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+  .actions form { margin: 0; }
+  .secondary { background: #fff; color: #0a66c2; border: 1px solid #0a66c2; }
+  .errors { color: #b42318; }
+  textarea { width: 100%; min-height: 18rem; box-sizing: border-box; font: inherit; line-height: 1.4; padding: .5rem; }
   .button, button { display: inline-block; padding: .75rem 1.25rem; border: 0; border-radius: .5rem; background: #0a66c2; color: #fff; font-size: 1rem; text-decoration: none; cursor: pointer; }
 </style>
 </head>
@@ -71,6 +76,16 @@ function slotCard(item: QueueItem): string {
     item.state === "awaiting_approval"
       ? `<form method="post" action="/dashboard/slots/${item.id}/approve"><button type="submit">Approve</button></form>`
       : "";
+  const action = (name: string, label: string) =>
+    `<form method="post" action="/dashboard/slots/${item.id}/${name}"><button type="submit" class="secondary">${label}</button></form>`;
+  const hasDraft = item.state === "awaiting_approval" || item.state === "approved";
+  const actions = [
+    item.state === "approved" ? action("unapprove", "Un-approve") : "",
+    hasDraft ? `<a class="button secondary" href="/dashboard/slots/${item.id}/edit">Edit</a>` : "",
+    hasDraft ? action("regenerate", "Regenerate") : "",
+    hasDraft && item.kind === "topic" ? action("swap-topic", "Swap topic") : "",
+    hasDraft || item.state === "planned" ? action("skip", "Skip") : "",
+  ].join("");
   const link = item.linkedinPostId
     ? `<p><a href="${escapeHtml(linkedinPostUrl(item.linkedinPostId))}">View on LinkedIn</a></p>`
     : "";
@@ -78,7 +93,7 @@ function slotCard(item: QueueItem): string {
   return `<article class="slot" data-slot="${item.id}">
 <h2>${escapeHtml(formatCairoSlot(item.scheduledAt))}</h2>
 <p class="meta">${kind}${topic} &middot; <span class="state state-${item.state}">${escapeHtml(stateLabel(item.state))}</span></p>
-${body}${reason}${link}${approve}
+${body}${reason}${link}<div class="actions">${approve}${actions}</div>
 </article>`;
 }
 
@@ -122,4 +137,27 @@ ${nav}
 ${items || "<p>Nothing published yet.</p>"}
 </main>`,
   );
+}
+
+export function editPage(opts: { id: number; scheduledAt: Date; text: string; errors: string[] }): string {
+  const errors = opts.errors.length
+    ? `<ul class="errors">${opts.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join("")}</ul><p>Nothing was saved.</p>`
+    : "";
+  return page(
+    "Edit draft",
+    `<main>
+${nav}
+<h1>Edit draft</h1>
+<p class="meta">${escapeHtml(formatCairoSlot(opts.scheduledAt))}. Your text is checked for length and hashtags only; the AI never rewrites it. Saving it sends the post back to awaiting approval.</p>
+${errors}
+<form method="post" action="/dashboard/slots/${opts.id}/edit">
+<textarea name="text" required>${escapeHtml(opts.text)}</textarea>
+<div class="actions"><button type="submit">Save</button><a class="button secondary" href="/dashboard">Cancel</a></div>
+</form>
+</main>`,
+  );
+}
+
+export function messagePage(title: string, lines: string[]): string {
+  return page(title, `<main>\n${nav}\n<h1>${escapeHtml(title)}</h1>\n${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}\n</main>`);
 }

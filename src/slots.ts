@@ -120,6 +120,47 @@ async function transition(db: Db, id: number, from: SlotState, to: SlotState, ex
 export const approveSlot = (db: Db, id: number, now: Date) =>
   transition(db, id, "awaiting_approval", "approved", { before: now });
 
+/** Take an approval back. Only an approved slot whose time is still ahead can be un-approved. */
+export const unapproveSlot = (db: Db, id: number, now: Date) =>
+  transition(db, id, "approved", "awaiting_approval", { before: now });
+
+/** States in which the owner can still change a draft: it exists and has not started publishing. */
+export const EDITABLE_STATES: SlotState[] = ["awaiting_approval", "approved"];
+const SKIPPABLE_STATES: SlotState[] = ["planned", "awaiting_approval", "approved"];
+
+/**
+ * Replace an editable draft and put the slot back to awaiting approval (an approval was for the
+ * old text). Only while the slot time is still ahead; false if the slot has moved on meanwhile.
+ */
+export async function replaceDraft(
+  db: Db,
+  id: number,
+  now: Date,
+  change: { draftText: string; topicId?: number },
+): Promise<boolean> {
+  const done = await db
+    .update(slots)
+    .set({ ...change, state: "awaiting_approval" })
+    .where(and(eq(slots.id, id), inArray(slots.state, EDITABLE_STATES), gt(slots.scheduledAt, now)))
+    .returning({ id: slots.id });
+  return done.length > 0;
+}
+
+/** The owner skips a slot. Only before its time and before a draft is in flight or published. */
+export async function skipSlot(db: Db, id: number, now: Date, reason: string): Promise<boolean> {
+  const done = await db
+    .update(slots)
+    .set({ state: "skipped", skipReason: reason })
+    .where(and(eq(slots.id, id), inArray(slots.state, SKIPPABLE_STATES), gt(slots.scheduledAt, now)))
+    .returning({ id: slots.id });
+  return done.length > 0;
+}
+
+export async function getTopic(db: Db, id: number) {
+  const [topic] = await db.select().from(topics).where(eq(topics.id, id));
+  return topic ?? null;
+}
+
 /** Claim an approved slot for publishing: exactly one caller wins. */
 export const claimForPublishing = (db: Db, id: number) => transition(db, id, "approved", "publishing");
 
