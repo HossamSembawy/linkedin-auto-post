@@ -3,6 +3,7 @@ import type { Db } from "./db";
 import { draftCheckedPost } from "./drafting";
 import type { LlmPort } from "./llm";
 import { checkPostRules } from "./post-rules";
+import { loadProfile } from "./settings";
 import { EDITABLE_STATES, getSlot, getTopic, pickTopic, replaceDraft } from "./slots";
 
 export type EditResult =
@@ -37,7 +38,7 @@ async function draftAndReplace(
   clock: Clock,
   topicId?: number,
 ): Promise<EditResult> {
-  const draft = await draftCheckedPost(llm, { topic: topicText, openToWork: slot.openToWork });
+  const draft = await draftCheckedPost(llm, { topic: topicText, openToWork: slot.openToWork, profile: await loadProfile(db) });
   if (!draft.ok) return { status: "rejected", reasons: draft.reasons };
   const done = await replaceDraft(db, slot.id, clock.now(), { draftText: draft.text, topicId });
   return { status: done ? "ok" : "conflict" };

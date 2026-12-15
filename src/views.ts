@@ -1,6 +1,7 @@
 import { formatCairoSlot } from "./cairo-time";
 import { linkedinPostUrl } from "./linkedin";
 import { splitPreview } from "./preview";
+import { MAX_SAMPLES, type DraftingProfile } from "./settings";
 import { EDITABLE_STATES, type PublishedPost, type QueueItem } from "./slots";
 
 const escapeHtml = (text: string) =>
@@ -31,6 +32,10 @@ function page(title: string, body: string): string {
   .actions form { margin: 0; }
   .secondary { background: #fff; color: #0a66c2; border: 1px solid #0a66c2; }
   .errors { color: #b42318; }
+  textarea.sample { min-height: 7rem; }
+  input[type=text] { width: 100%; box-sizing: border-box; font: inherit; padding: .5rem; }
+  label { display: block; margin: 1rem 0 .25rem; font-weight: 600; }
+  .saved { color: #1a7f37; }
   textarea { width: 100%; min-height: 18rem; box-sizing: border-box; font: inherit; line-height: 1.4; padding: .5rem; }
   .button, button { display: inline-block; padding: .75rem 1.25rem; border: 0; border-radius: .5rem; background: #0a66c2; color: #fff; font-size: 1rem; text-decoration: none; cursor: pointer; }
 </style>
@@ -55,7 +60,7 @@ function tokenStatus(daysLeft: number | null, rejected: boolean): string {
   return `Token: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`;
 }
 
-const nav = `<p class="nav"><a href="/dashboard">Queue</a> &middot; <a href="/dashboard/history">History</a></p>`;
+const nav = `<p class="nav"><a href="/dashboard">Queue</a> &middot; <a href="/dashboard/history">History</a> &middot; <a href="/dashboard/settings">Settings</a></p>`;
 
 const stateLabel = (state: string) => state.replace(/_/g, " ");
 
@@ -160,4 +165,35 @@ ${errors}
 
 export function messagePage(title: string, lines: string[]): string {
   return page(title, `<main>\n${nav}\n<h1>${escapeHtml(title)}</h1>\n${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}\n</main>`);
+}
+
+export function settingsPage(opts: { profile: DraftingProfile; errors: string[]; saved: boolean }): string {
+  const { profile } = opts;
+  const boxes = Array.from({ length: MAX_SAMPLES }, (_, i) =>
+    `<textarea class="sample" name="samples" aria-label="Writing sample ${i + 1}">${escapeHtml(profile.writingSamples[i] ?? "")}</textarea>`,
+  ).join("\n");
+  const errors = opts.errors.length
+    ? `<ul class="errors">${opts.errors.map((e) => `<li>${escapeHtml(e)}</li>`).join("")}</ul><p>Nothing was saved.</p>`
+    : "";
+  return page(
+    "Settings",
+    `<main>
+${nav}
+<h1>Settings</h1>
+${opts.saved ? '<p class="saved" role="status">Saved. New drafts will use these settings.</p>' : ""}
+${errors}
+<form method="post" action="/dashboard/settings">
+<label for="role">Target role</label>
+<input type="text" id="role" name="role" value="${escapeHtml(profile.role)}" required>
+<label for="location">Location</label>
+<input type="text" id="location" name="location" value="${escapeHtml(profile.location)}" required>
+<label for="keywords">Keywords recruiters search for (separated by commas)</label>
+<input type="text" id="keywords" name="keywords" value="${escapeHtml(profile.keywords.join(", "))}" required>
+<h2>Writing samples</h2>
+<p class="meta">3 to 5 posts you wrote yourself, so drafts sound like you. Leave extra boxes empty.</p>
+${boxes}
+<div class="actions"><button type="submit">Save</button></div>
+</form>
+</main>`,
+  );
 }

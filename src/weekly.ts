@@ -4,6 +4,7 @@ import type { Db } from "./db";
 import { draftCheckedPost, MAX_REWRITES } from "./drafting";
 import type { LlmPort } from "./llm";
 import type { Notifier } from "./notifier";
+import { loadProfile } from "./settings";
 import { claimForDrafting, insertSlots, pickTopic, plannedTopicSlotsBetween, postsBefore, updateSlot } from "./slots";
 
 /** Offsets from the week's Sunday: Sunday and Tuesday topic posts, Wednesday hs.dhikr. */
@@ -50,6 +51,7 @@ export async function draftWeek(db: Db, llm: LlmPort, notifier: Notifier, sunday
   const weekEnd = at(addDays(sunday, 7), 0);
   const triedTopicIds: number[] = []; // a topic that just failed must not go to the next slot
   let drafted = 0;
+  const profile = await loadProfile(db);
 
   for (const slot of await plannedTopicSlotsBetween(db, weekStart, weekEnd)) {
     try {
@@ -64,7 +66,7 @@ export async function draftWeek(db: Db, llm: LlmPort, notifier: Notifier, sunday
       triedTopicIds.push(topic.id);
       const openToWork = (await postsBefore(db, slot.scheduledAt)) % OPEN_TO_WORK_EVERY === OPEN_TO_WORK_EVERY - 1;
       await updateSlot(db, slot.id, { topicId: topic.id, openToWork });
-      const draft = await draftCheckedPost(llm, { topic: topic.text, openToWork });
+      const draft = await draftCheckedPost(llm, { topic: topic.text, openToWork, profile });
       if (!draft.ok) {
         const reason = `Safety check failed after ${MAX_REWRITES} rewrites: ${draft.reasons.join(" ")}`;
         await updateSlot(db, slot.id, { state: "skipped", skipReason: reason });

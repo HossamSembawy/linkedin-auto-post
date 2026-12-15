@@ -1,5 +1,6 @@
 import type { LlmPort } from "./llm";
 import { checkPostRules } from "./post-rules";
+import type { DraftingProfile } from "./settings";
 
 /** A failed draft is rewritten at most this many times before the slot is skipped. */
 export const MAX_REWRITES = 2;
@@ -13,7 +14,7 @@ export type CheckedDraft = { ok: true; text: string } | { ok: false; reasons: st
  */
 export async function draftCheckedPost(
   llm: LlmPort,
-  input: { topic: string; openToWork: boolean },
+  input: { topic: string; openToWork: boolean; profile: DraftingProfile },
 ): Promise<CheckedDraft> {
   let feedback: { previousDraft: string; reasons: string[] } | undefined;
   let reasons: string[] = [];

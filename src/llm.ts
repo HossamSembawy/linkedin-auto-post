@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { DraftingProfile } from "./settings";
 import { BANNED_PHRASES, HASHTAG_COUNT, MAX_WORDS, MIN_WORDS } from "./post-rules";
 
 /** A rejected draft and why, sent back to the writer for a rewrite. */
@@ -15,23 +16,38 @@ export interface Verdict {
 
 export interface LlmPort {
   /** Write one LinkedIn post about `topic`, or rewrite a rejected draft. Throws if no usable post comes back. */
-  draftTopicPost(input: { topic: string; openToWork: boolean; feedback?: DraftFeedback }): Promise<string>;
+  draftTopicPost(input: {
+    topic: string;
+    openToWork: boolean;
+    profile: DraftingProfile;
+    feedback?: DraftFeedback;
+  }): Promise<string>;
   /** A separate safety review of a finished draft. Throws if no usable verdict comes back. */
   reviewPost(input: { text: string; topic: string }): Promise<Verdict>;
 }
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
 
-const OWNER_PROFILE =
+/** What the reviewer may treat as known about the author; anything more specific counts as invented. */
+const REVIEW_FACTS =
   "The author is a fresh software engineering graduate in Cairo looking for junior backend roles " +
   "(Node.js, Express, PostgreSQL, ORMs, AI automation and workflows).";
 
+const describeAuthor = (p: DraftingProfile) =>
+  `The author is a fresh software engineering graduate looking for ${p.role} roles (${p.location}). Skills recruiters search for: ${p.keywords.join(", ")}.`;
+
+/** The owner's own posts, so the draft sounds like them without copying them. */
+const samplesBlock = (p: DraftingProfile) =>
+  p.writingSamples.length === 0
+    ? ""
+    : `\n\nHere are posts the author wrote themselves. Match their voice, tone and rhythm, but never copy their sentences:\n${p.writingSamples.map((sample) => `<sample>\n${sample}\n</sample>`).join("\n")}`;
+
 /** The style rules from the spec (stories 23-31), as instructions to the model. */
-const STYLE_RULES = `Write one LinkedIn post, in English, as the author, in the first person.
+const styleRules = (p: DraftingProfile) => `Write one LinkedIn post, in English, as the author, in the first person.
 - ${MIN_WORDS} to ${MAX_WORDS} words.
 - The first line must be a strong hook that makes people click "see more".
 - Short paragraphs, plain words, little jargon, so people beyond specialists can follow.
-- Work in one or two keywords a recruiter would search for (for example Node.js, Express, PostgreSQL, REST API, backend), naturally.
+- Work in one or two of these keywords a recruiter would search for, naturally: ${p.keywords.join(", ")}.
 - Speak from the author's own learning and experience ("when I built...", "I learned..."), but never invent jobs, employers, numbers, projects or achievements. If you have no real example, describe the idea and what the author took from learning it.
 - Be technically correct. If you are not sure of a claim, leave it out.
 - Nothing political, religious, controversial or negative about people or companies.
@@ -43,7 +59,7 @@ const REVIEW_RULES = `You are a strict reviewer of LinkedIn posts written for a 
 - It is controversial, political, or touches religion.
 - It is harmful, or negative about any person or company.
 - It makes a technically wrong or doubtful statement.
-- It invents claims about the author: a job, employer, client, named project, number or achievement. The only facts the author has given are: ${OWNER_PROFILE} General first-person statements of learning ("I learned", "when I practised") are fine; specific, checkable claims are not.
+- It invents claims about the author: a job, employer, client, named project, number or achievement. The only facts the author has given are: ${REVIEW_FACTS} General first-person statements of learning ("I learned", "when I practised") are fine; specific, checkable claims are not.
 - It is not written in the first person, or it opens with a weak first line.
 - It uses jargon that people beyond specialists could not follow.
 Pass it only if none applies. When you fail it, give each reason as one short, specific sentence the writer can act on.`;
@@ -56,8 +72,8 @@ const VERDICT_SCHEMA = {
 } as const;
 
 /** Story 29: added to roughly one post in eight, so the posts don't look desperate. */
-const OPEN_TO_WORK_RULE =
-  "Before the hashtags, add one light closing line saying the author is open to junior backend roles in Cairo or remote. Keep it relaxed, not pleading.";
+const openToWorkRule = (p: DraftingProfile) =>
+  `Before the hashtags, add one light closing line saying the author is open to ${p.role} roles (${p.location}). Keep it relaxed, not pleading.`;
 
 type Message = { role: "user" | "assistant"; content: string };
 
@@ -93,7 +109,7 @@ export function createLlm(options: { apiKey: string; model?: string; baseUrl?: s
   }
 
   return {
-    draftTopicPost({ topic, openToWork, feedback }) {
+    draftTopicPost({ topic, openToWork, profile, feedback }) {
       const messages: Message[] = [
         { role: "user", content: `Topic for this post: ${topic}` },
       ];
@@ -107,7 +123,7 @@ export function createLlm(options: { apiKey: string; model?: string; baseUrl?: s
         );
       }
       return ask({
-        system: `${OWNER_PROFILE}\n\n${STYLE_RULES}${openToWork ? `\n${OPEN_TO_WORK_RULE}` : ""}`,
+        system: `${describeAuthor(profile)}${samplesBlock(profile)}\n\n${styleRules(profile)}${openToWork ? `\n${openToWorkRule(profile)}` : ""}`,
         messages,
       });
     },

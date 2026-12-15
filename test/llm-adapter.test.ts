@@ -2,6 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLlm } from "../src/llm";
+import { DEFAULT_PROFILE } from "../src/settings";
 
 /** A stand-in for the Messages API: records request bodies and replies with one text block. */
 async function startFakeClaude(replyText: string) {
@@ -73,6 +74,7 @@ describe("the Claude adapter's rewrite request", () => {
     const text = await llm.draftTopicPost({
       topic: "Indexes",
       openToWork: false,
+      profile: DEFAULT_PROFILE,
       feedback: { previousDraft: "Old draft", reasons: ["Too short."] },
     });
     expect(text).toBe("A rewritten post");
@@ -80,5 +82,19 @@ describe("the Claude adapter's rewrite request", () => {
     expect(messages.map((m: { role: string }) => m.role)).toEqual(["user", "assistant", "user"]);
     expect(messages[1].content).toBe("Old draft");
     expect(messages[2].content).toContain("Too short.");
+  });
+});
+
+describe("the Claude adapter's drafting request", () => {
+  it("tells Claude the target role and shows it the owner's writing samples", async () => {
+    const fake = (open = await startFakeClaude("A post"));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    await llm.draftTopicPost({
+      topic: "Indexes",
+      openToWork: false,
+      profile: { role: "platform engineer", location: "Berlin", keywords: ["Go", "Kubernetes"], writingSamples: ["My own sample text."] },
+    });
+    const system: string = fake.bodies[0].system;
+    for (const part of ["platform engineer", "Berlin", "Kubernetes", "My own sample text."]) expect(system).toContain(part);
   });
 });

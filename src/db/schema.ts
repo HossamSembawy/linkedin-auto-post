@@ -1,4 +1,4 @@
-import { boolean, integer, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /** One row per job key that has been claimed; the primary key is the run-once guarantee. */
 export const jobRuns = pgTable("job_runs", {
@@ -62,3 +62,10 @@ export const slots = pgTable(
   },
   (table) => [uniqueIndex("slots_scheduled_at_unique").on(table.scheduledAt)],
 );
+
+/** The owner's settings. At most one row (id = 1); no row means the defaults apply. */
+export const settings = pgTable("settings", {
+  id: integer("id").primaryKey(),
+  writingSamples: jsonb("writing_samples").$type<string[]>().notNull(),
+  targetRole: jsonb("target_role").$type<{ role: string; location: string; keywords: string[] }>().notNull(),
+});

@@ -5,7 +5,8 @@ import type { SessionPayload } from "./auth-routes";
 import { editableSlot, editDraft, regenerateDraft, swapTopic, type EditResult } from "./editing";
 import { approveSlot, getSlot, listPublished, listQueue, skipSlot, unapproveSlot } from "./slots";
 import { loadTokenStatus } from "./token-store";
-import { dashboardPage, editPage, historyPage, messagePage } from "./views";
+import { loadProfile, parseProfileForm, saveProfile } from "./settings";
+import { dashboardPage, editPage, historyPage, messagePage, settingsPage } from "./views";
 
 /** Owner-only pages. Mount after authRoutes, which guards everything under /dashboard. */
 export function dashboardRoutes(deps: AppDeps): Router {
@@ -109,6 +110,27 @@ export function dashboardRoutes(deps: AppDeps): Router {
     const id = slotId(req);
     const skipped = id !== null && (await skipSlot(deps.db, id, deps.clock.now(), "Skipped by the owner."));
     respond(res, { status: skipped ? "ok" : "conflict" });
+  });
+
+  router.get("/dashboard/settings", async (req, res) => {
+    res.type("html").send(settingsPage({ profile: await loadProfile(deps.db), errors: [], saved: req.query.saved === "1" }));
+  });
+
+  router.post("/dashboard/settings", express.urlencoded({ extended: false, limit: "50kb" }), async (req, res) => {
+    const parsed = parseProfileForm(req.body ?? {});
+    if (!parsed.ok) {
+      // Show what was typed, not what is stored, so a mistake costs nothing.
+      const typed = {
+        role: String(req.body?.role ?? ""),
+        location: String(req.body?.location ?? ""),
+        keywords: String(req.body?.keywords ?? "").split(",").map((k) => k.trim()).filter(Boolean),
+        writingSamples: ([] as unknown[]).concat(req.body?.samples ?? []).map(String),
+      };
+      res.status(422).type("html").send(settingsPage({ profile: typed, errors: parsed.errors, saved: false }));
+      return;
+    }
+    await saveProfile(deps.db, parsed.profile);
+    res.redirect("/dashboard/settings?saved=1");
   });
 
   router.get("/dashboard/history", async (_req, res) => {

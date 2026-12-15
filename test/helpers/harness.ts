@@ -6,6 +6,7 @@ import { createApp, type JobSource, type Adapters } from "../../src/app";
 import * as schema from "../../src/db/schema";
 import type { Clock } from "../../src/clock";
 import { LinkedInTokenInvalidError, type LinkedInLogin, type LinkedInPort } from "../../src/linkedin";
+import type { DraftingProfile } from "../../src/settings";
 import type { DraftFeedback, LlmPort, Verdict } from "../../src/llm";
 import { createNotifier, notificationJobs, type TelegramPort } from "../../src/notifier";
 import { publishJobs } from "../../src/publishing";
@@ -64,6 +65,8 @@ export interface FakeLlm extends LlmPort {
   topics: string[];
   /** Whether each request asked for the open-to-work closing line, in order. */
   openToWork: boolean[];
+  /** The owner profile (target role and writing samples) sent with each request, in order. */
+  profiles: DraftingProfile[];
   /** The rewrite feedback sent with each request, in order (undefined for a first draft). */
   feedback: (DraftFeedback | undefined)[];
   /** Every text it was asked to review, in order. */
@@ -87,6 +90,7 @@ export function fakeLlm(): FakeLlm {
   const fake: FakeLlm = {
     topics: [],
     openToWork: [],
+    profiles: [],
     feedback: [],
     reviewed: [],
     draftQueue: [],
@@ -96,7 +100,8 @@ export function fakeLlm(): FakeLlm {
     failReviewWith: null,
     failNextWith: null,
     fixedText: null,
-    draftTopicPost: async ({ topic, openToWork, feedback }) => {
+    draftTopicPost: async ({ topic, openToWork, profile, feedback }) => {
+      fake.profiles.push(profile);
       fake.topics.push(topic);
       fake.openToWork.push(openToWork);
       fake.feedback.push(feedback);
