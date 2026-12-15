@@ -7,10 +7,13 @@ export const HASHTAG_COUNT = 3;
 export const BANNED_PHRASES = ["vibe coded", "vibe coding"] as const;
 
 const HASHTAG = /(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu;
-const LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|org|net|io|dev|app|ai|co|me|ly)\b/i;
+// Deliberately not every "name.tld": that would reject ASP.NET or Socket.io. A link has a scheme, www. or a path.
+const LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|org|net|io|dev|app|ai|co|me|ly)\//i;
 
 export const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
-export const countHashtags = (text: string) => text.match(HASHTAG)?.length ?? 0;
+/** Distinct hashtags: the same tag repeated three times is one hashtag. */
+export const countHashtags = (text: string) =>
+  new Set((text.match(HASHTAG) ?? []).map((tag) => tag.toLowerCase())).size;
 
 /**
  * The deterministic format rules, as the reasons a text breaks them (empty when it passes).
@@ -26,9 +29,11 @@ export function checkPostRules(text: string, kind: SlotKind = "topic"): string[]
   if (hashtags !== HASHTAG_COUNT) {
     reasons.push(`It must have exactly ${HASHTAG_COUNT} hashtags; it has ${hashtags}.`);
   }
-  const lower = text.toLowerCase();
+  // "vibe-coded", "vibe  coded" and "vibecoded" are the same phrase.
+  const spaced = text.toLowerCase().replace(/[\s_-]+/g, " ");
+  const squashed = spaced.replace(/ /g, "");
   for (const phrase of BANNED_PHRASES) {
-    if (lower.includes(phrase)) reasons.push(`It must not contain the phrase "${phrase}".`);
+    if (spaced.includes(phrase) || squashed.includes(phrase.replace(/ /g, ""))) reasons.push(`It must not contain the phrase "${phrase}".`);
   }
   if (kind === "topic" && LINK.test(text)) {
     reasons.push("It must not contain links or web addresses.");

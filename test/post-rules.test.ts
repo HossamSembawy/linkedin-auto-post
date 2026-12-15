@@ -30,7 +30,7 @@ describe("checkPostRules", () => {
     expect(reasons).toEqual([expect.stringContaining("vibe coded")]);
   });
 
-  it.each(["see https://example.com/post", "visit www.example.org", "read my blog at hossam.dev"])(
+  it.each(["see https://example.com/post", "visit www.example.org", "read my blog at hossam.dev/blog"])(
     "rejects a link in a topic post: %s",
     (link) => {
       expect(checkPostRules(`${words(75)} ${link} #a #b #c`)).toEqual([expect.stringContaining("links")]);
@@ -39,6 +39,20 @@ describe("checkPostRules", () => {
 
   it("allows links in an hs.dhikr post, which links to the app", () => {
     expect(checkPostRules(`${words(76)} https://example.com #a #b #c`, "hsdhikr")).toEqual([]);
+  });
+
+  it("catches the banned phrase however it is spelled", () => {
+    for (const spelling of ["vibe-coded", "vibe  coded", "vibecoded", "vibe\ncoding"]) {
+      expect(checkPostRules(`${words(76)} ${spelling} #a #b #c`)).toEqual([expect.stringContaining("vibe")]);
+    }
+  });
+
+  it("counts a repeated hashtag once", () => {
+    expect(checkPostRules(`${words(80)} #a #a #a`)).toEqual([expect.stringContaining("it has 1")]);
+  });
+
+  it("does not take tech names such as ASP.NET or Socket.io for links", () => {
+    expect(checkPostRules(`${words(74)} ASP.NET Socket.io Vue.co #a #b #c`)).toEqual([]);
   });
 
   it("reports every rule that is broken", () => {

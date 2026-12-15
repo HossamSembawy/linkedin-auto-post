@@ -74,6 +74,8 @@ export interface FakeLlm extends LlmPort {
   verdictQueue: Verdict[];
   defaultVerdict: Verdict;
   failWith: Error | null;
+  /** When set, the safety review fails with this error (the real one throws when no usable verdict comes back). */
+  failReviewWith: Error | null;
   /** Fails only the next request, then behaves normally again. */
   failNextWith: Error | null;
   /** When set, every draft is this text. */
@@ -91,6 +93,7 @@ export function fakeLlm(): FakeLlm {
     verdictQueue: [],
     defaultVerdict: { pass: true, reasons: [] },
     failWith: null,
+    failReviewWith: null,
     failNextWith: null,
     fixedText: null,
     draftTopicPost: async ({ topic, openToWork, feedback }) => {
@@ -107,6 +110,7 @@ export function fakeLlm(): FakeLlm {
     },
     reviewPost: async ({ text }) => {
       fake.reviewed.push(text);
+      if (fake.failReviewWith) throw fake.failReviewWith;
       return fake.verdictQueue.shift() ?? fake.defaultVerdict;
     },
   };

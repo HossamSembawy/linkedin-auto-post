@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DAY_MS } from "../src/clock";
 import { queueAt, signIn, startAt, tickAt, validPost } from "./helpers/harness";
 
 // Fri 2026-01-16 18:00 Cairo drafts the week: two topic slots (Sun 18 Jan, Tue 20 Jan).
@@ -59,6 +60,16 @@ describe("the safety verdict", () => {
     expect(t.llm.topics).toHaveLength(6);
   });
 
+  it("skips the slot as a drafting failure when the review itself cannot be completed", async () => {
+    const t = await startAt(FRIDAY);
+    t.llm.failReviewWith = new Error("verdict was not valid JSON");
+    await tickAt(t, FRIDAY);
+
+    const html = await queueAt(t.agent);
+    expect(html.match(/>skipped</g)).toHaveLength(2);
+    expect(html).toContain("Drafting failed: verdict was not valid JSON");
+  });
+
   it("lets a draft that passes both checks reach awaiting approval after one request", async () => {
     const t = await startAt(FRIDAY);
     await tickAt(t, FRIDAY);
@@ -82,7 +93,7 @@ describe("the open-to-work line", () => {
       // The week's two topic slots are the first two of the queue; approve and publish both.
       for (const id of ids.slice(0, 2)) await agent.post(`/dashboard/slots/${id}/approve`);
       const at0900Cairo = (daysAfterFriday: number) =>
-        new Date(Date.parse(`${friday}T07:00:00Z`) + daysAfterFriday * 86_400_000).toISOString();
+        new Date(Date.parse(`${friday}T07:00:00Z`) + daysAfterFriday * DAY_MS).toISOString();
       await tickAt(t, at0900Cairo(2)); // Sunday's slot
       await tickAt(t, at0900Cairo(4)); // Tuesday's slot
     }

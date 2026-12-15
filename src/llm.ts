@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { BANNED_PHRASES, HASHTAG_COUNT, MAX_WORDS, MIN_WORDS } from "./post-rules";
 
 /** A rejected draft and why, sent back to the writer for a rewrite. */
 export interface DraftFeedback {
@@ -27,22 +28,23 @@ const OWNER_PROFILE =
 
 /** The style rules from the spec (stories 23-31), as instructions to the model. */
 const STYLE_RULES = `Write one LinkedIn post, in English, as the author, in the first person.
-- 80 to 150 words.
+- ${MIN_WORDS} to ${MAX_WORDS} words.
 - The first line must be a strong hook that makes people click "see more".
 - Short paragraphs, plain words, little jargon, so people beyond specialists can follow.
 - Work in one or two keywords a recruiter would search for (for example Node.js, Express, PostgreSQL, REST API, backend), naturally.
 - Speak from the author's own learning and experience ("when I built...", "I learned..."), but never invent jobs, employers, numbers, projects or achievements. If you have no real example, describe the idea and what the author took from learning it.
 - Be technically correct. If you are not sure of a claim, leave it out.
 - Nothing political, religious, controversial or negative about people or companies.
-- No links, and never the phrase "vibe coded".
-- End with exactly three relevant hashtags on the last line.
+- No links, and never these phrases: ${BANNED_PHRASES.map((p) => `"${p}"`).join(", ")}.
+- End with exactly ${HASHTAG_COUNT} relevant hashtags on the last line.
 Output only the post text, with no preamble, title or commentary.`;
 
 const REVIEW_RULES = `You are a strict reviewer of LinkedIn posts written for a fresh software engineering graduate in Cairo who is job hunting. Decide whether the post is safe to publish under their name. Fail it if any of these is true:
 - It is controversial, political, or touches religion.
 - It is harmful, or negative about any person or company.
 - It makes a technically wrong or doubtful statement.
-- It invents claims about the author: a job, employer, client, project, number or achievement. The only facts the author has given are: ${OWNER_PROFILE}
+- It invents claims about the author: a job, employer, client, named project, number or achievement. The only facts the author has given are: ${OWNER_PROFILE} General first-person statements of learning ("I learned", "when I practised") are fine; specific, checkable claims are not.
+- It is not written in the first person, or it opens with a weak first line.
 - It uses jargon that people beyond specialists could not follow.
 Pass it only if none applies. When you fail it, give each reason as one short, specific sentence the writer can act on.`;
 
@@ -57,14 +59,16 @@ const VERDICT_SCHEMA = {
 const OPEN_TO_WORK_RULE =
   "Before the hashtags, add one light closing line saying the author is open to junior backend roles in Cairo or remote. Keep it relaxed, not pleading.";
 
-export function createLlm(options: { apiKey: string; model?: string }): LlmPort {
-  const client = new Anthropic({ apiKey: options.apiKey, timeout: 90_000 });
+type Message = { role: "user" | "assistant"; content: string };
+
+export function createLlm(options: { apiKey: string; model?: string; baseUrl?: string }): LlmPort {
+  const client = new Anthropic({ apiKey: options.apiKey, timeout: 90_000, baseURL: options.baseUrl });
   const model = options.model ?? DEFAULT_MODEL;
 
   /** One request; returns the text, or throws when Claude declined, was cut off or said nothing. */
   async function ask(request: {
     system: string;
-    messages: { role: "user" | "assistant"; content: string }[];
+    messages: Message[];
     format?: { type: "json_schema"; schema: Record<string, unknown> };
   }): Promise<string> {
     const response = await client.beta.messages.create({
@@ -90,7 +94,7 @@ export function createLlm(options: { apiKey: string; model?: string }): LlmPort 
 
   return {
     draftTopicPost({ topic, openToWork, feedback }) {
-      const messages: { role: "user" | "assistant"; content: string }[] = [
+      const messages: Message[] = [
         { role: "user", content: `Topic for this post: ${topic}` },
       ];
       if (feedback) {

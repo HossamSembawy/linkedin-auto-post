@@ -16,9 +16,10 @@ export async function draftCheckedPost(
   input: { topic: string; openToWork: boolean },
 ): Promise<CheckedDraft> {
   let feedback: { previousDraft: string; reasons: string[] } | undefined;
+  let reasons: string[] = [];
   for (let attempt = 0; attempt <= MAX_REWRITES; attempt++) {
     const text = await llm.draftTopicPost({ ...input, feedback });
-    let reasons = checkPostRules(text, "topic");
+    reasons = checkPostRules(text, "topic");
     if (reasons.length === 0) {
       const verdict = await llm.reviewPost({ text, topic: input.topic });
       if (verdict.pass) return { ok: true, text };
@@ -26,5 +27,5 @@ export async function draftCheckedPost(
     }
     feedback = { previousDraft: text, reasons };
   }
-  return { ok: false, reasons: feedback!.reasons };
+  return { ok: false, reasons };
 }
