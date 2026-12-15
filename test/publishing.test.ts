@@ -1,9 +1,11 @@
+import { eq } from "drizzle-orm";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import { slots } from "../src/db/schema";
 import { OWNER_SUB, queueAt, signIn, startAt, tick, tickAt, validPost } from "./helpers/harness";
 
 // Fri 2026-01-16 18:00 Cairo: drafts the week. Slots: Sun 18 Jan and Tue 20 Jan at 09:00 Cairo
-// (07:00Z, winter), plus the Wed 21 Jan hs.dhikr placeholder.
+// (07:00Z, winter), plus the Wed 21 Jan hs.dhikr post.
 const FRIDAY = "2026-01-16T16:00:00Z";
 const SUNDAY_SLOT = "2026-01-18T07:00:00Z";
 const TUESDAY_SLOT = "2026-01-20T07:00:00Z";
@@ -16,6 +18,10 @@ async function draftedWeek() {
 }
 
 type Week = Awaited<ReturnType<typeof draftedWeek>>;
+
+/** Puts a slot back as it was before any drafting: planned, with nothing written. */
+const withoutDraft = (t: Week, id: number) =>
+  t.db.update(slots).set({ state: "planned", draftText: null, cardContent: null, cardImage: null }).where(eq(slots.id, id));
 const approve = (t: Week, id: number) => t.agent.post(`/dashboard/slots/${id}/approve`);
 const stateCount = (html: string, state: string) => (html.match(new RegExp(`>${state}<`, "g")) ?? []).length;
 
@@ -48,6 +54,7 @@ describe("approving a draft", () => {
 
   it("is refused for a slot that has no draft to approve", async () => {
     const t = await draftedWeek();
+    await withoutDraft(t, t.wednesday);
     await approve(t, t.wednesday).expect(409);
   });
 });
@@ -130,7 +137,8 @@ describe("publishing at the slot time", () => {
 
   it("skips a slot that has no draft by its time", async () => {
     const t = await draftedWeek();
-    await tickAt(t, "2026-01-21T07:00:00Z"); // the hs.dhikr placeholder
+    await withoutDraft(t, t.wednesday); // as if drafting had never run for the hs.dhikr slot
+    await tickAt(t, "2026-01-21T07:00:00Z");
     expect(await queueAt(t.agent)).toContain("No draft was ready in time");
   });
 

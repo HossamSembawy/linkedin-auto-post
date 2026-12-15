@@ -18,7 +18,7 @@ describe("drafts ready", () => {
   it("sends one message with the dashboard link once the week's drafts are ready", async () => {
     const t = await draftedWeek();
     expect(t.telegram.sent).toHaveLength(1);
-    expect(t.telegram.sent[0]).toContain("2 drafts");
+    expect(t.telegram.sent[0]).toContain("3 drafts");
     expect(t.telegram.sent[0]).toContain(`${BASE_URL}/dashboard`);
   });
 
@@ -34,7 +34,7 @@ describe("drafting failures", () => {
     const t = await startAt(FRIDAY);
     t.llm.failWith = new Error("credit balance is too low");
     await tickAt(t, FRIDAY);
-    expect(t.telegram.sent).toHaveLength(2);
+    expect(t.telegram.sent).toHaveLength(3); // two topic posts and the hs.dhikr post
     for (const message of t.telegram.sent) expect(message).toContain("credit balance is too low");
     expect(t.telegram.sent.join("\n")).not.toContain("drafts are ready");
   });
@@ -168,7 +168,7 @@ describe("when Telegram is down", () => {
     const t = await startAt(FRIDAY);
     t.telegram.failWith = new Error("telegram unreachable");
     await tickAt(t, FRIDAY);
-    expect((await queueAt(t.agent)).match(/>awaiting approval</g)).toHaveLength(2);
+    expect((await queueAt(t.agent)).match(/>awaiting approval</g)).toHaveLength(3);
   });
 
   it("still publishes an approved post", async () => {

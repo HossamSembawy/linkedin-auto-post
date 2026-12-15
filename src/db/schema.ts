@@ -62,6 +62,8 @@ export const slots = pgTable(
     draftText: text("draft_text"),
     /** Whether the draft closes with the open-to-work line; decided once, when it is drafted. */
     openToWork: boolean("open_to_work").notNull().default(false),
+    /** For an hs.dhikr post written from no commits: the aspect of directing the AI it covers. Null otherwise. */
+    aspect: text("aspect"),
     /** What the image card shows, including its alt text; the rendered PNG is in `cardImage`. */
     cardContent: jsonb("card_content").$type<CardContent>(),
     cardImage: bytea("card_image"),

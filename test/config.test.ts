@@ -13,6 +13,8 @@ const valid = {
   ANTHROPIC_API_KEY: "key",
   TELEGRAM_BOT_TOKEN: "bot",
   TELEGRAM_CHAT_ID: "123",
+  GITHUB_TOKEN: "ghp_x",
+  HS_DHIKR_REPO: "owner/hs-dhikr",
 };
 
 describe("loadConfig", () => {
@@ -29,6 +31,15 @@ describe("loadConfig", () => {
     const env: NodeJS.ProcessEnv = { ...valid };
     delete env.OWNER_LINKEDIN_SUB;
     expect(() => loadConfig(env)).toThrow(/OWNER_LINKEDIN_SUB/);
+  });
+
+  it("reads the GitHub token and the hs-dhikr repository, and names them when missing", () => {
+    expect(loadConfig(valid)).toMatchObject({ githubToken: "ghp_x", hsDhikrRepo: "owner/hs-dhikr" });
+    for (const name of ["GITHUB_TOKEN", "HS_DHIKR_REPO"]) {
+      const env: NodeJS.ProcessEnv = { ...valid };
+      delete env[name];
+      expect(() => loadConfig(env)).toThrow(new RegExp(name));
+    }
   });
 
   it("rejects an encryption key that is not 32 bytes", () => {

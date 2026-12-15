@@ -135,3 +135,53 @@ describe("the Claude adapter's card request", () => {
     await expect(llm.draftCard({ postText: "A post", topic: "Indexes", template: "code" })).rejects.toThrow(/not the code card/);
   });
 });
+
+const COMMITS = [
+  { sha: "a1", message: "Add the tap counter\n\nTaps are stored locally.", committedAt: new Date("2026-01-12T10:00:00Z") },
+  { sha: "b2", message: "Fix the counter resetting on rotate", committedAt: new Date("2026-01-13T10:00:00Z") },
+];
+
+describe("the Claude adapter's hs.dhikr request", () => {
+  it("shows Claude the week's commit messages and tells it the app's meaning is context, never to say vibe coded, and to link Instagram", async () => {
+    const fake = (open = await startFakeClaude("A post"));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    await llm.draftHsDhikrPost({ commits: COMMITS, openToWork: false, profile: DEFAULT_PROFILE });
+    const body = fake.bodies[0];
+    const prompt: string = body.messages[0].content;
+    expect(prompt).toContain("Add the tap counter");
+    expect(prompt).toContain("Fix the counter resetting on rotate");
+    expect(body.system).toContain("context");
+    expect(body.system).toContain("vibe coded");
+    expect(body.system).toContain("https://www.instagram.com/hs.dhikr");
+    expect(body.system).toContain("how the author directed the AI");
+  });
+
+  it("with no commits, asks for the aspect not yet covered", async () => {
+    const fake = (open = await startFakeClaude("A post"));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    await llm.draftHsDhikrPost({ commits: [], aspect: "what the AI got wrong", openToWork: false, profile: DEFAULT_PROFILE });
+    expect(fake.bodies[0].messages[0].content).toContain("what the AI got wrong");
+    expect(fake.bodies[0].messages[0].content).toMatch(/no commits/i);
+  });
+
+  it("sends a rejected draft and its reasons back for a rewrite", async () => {
+    const fake = (open = await startFakeClaude("Better"));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    await llm.draftHsDhikrPost({
+      commits: COMMITS,
+      openToWork: false,
+      profile: DEFAULT_PROFILE,
+      feedback: { previousDraft: "Old", reasons: ["No Instagram link."] },
+    });
+    expect(fake.bodies[0].messages.map((m: { role: string }) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(fake.bodies[0].messages[2].content).toContain("No Instagram link.");
+  });
+
+  it("reviews an hs.dhikr post with the religion rule relaxed to context", async () => {
+    const fake = (open = await startFakeClaude(JSON.stringify({ pass: true, reasons: [] })));
+    const llm = createLlm({ apiKey: "key", baseUrl: fake.url });
+    await llm.reviewPost({ text: "A post", topic: "hs.dhikr", profile: DEFAULT_PROFILE, kind: "hsdhikr" });
+    expect(fake.bodies[0].system).toContain("as context");
+    expect(fake.bodies[0].system).not.toContain("touches religion");
+  });
+});

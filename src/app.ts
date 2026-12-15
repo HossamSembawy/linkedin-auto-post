@@ -6,6 +6,7 @@ import type { Db } from "./db";
 import { authRoutes } from "./auth-routes";
 import { dashboardRoutes } from "./dashboard-routes";
 import { claimJob, finishJob } from "./job-runs";
+import type { GithubPort } from "./github";
 import type { LinkedInPort } from "./linkedin";
 import type { LlmPort } from "./llm";
 
@@ -13,7 +14,7 @@ import type { LlmPort } from "./llm";
 export interface Adapters {
   linkedin: LinkedInPort;
   llm: LlmPort;
-  github: object;
+  github: GithubPort;
   telegram: { sendMessage(text: string): Promise<void> };
 }
 

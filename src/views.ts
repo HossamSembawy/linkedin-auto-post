@@ -33,6 +33,8 @@ function page(title: string, body: string): string {
   img.card { display: block; max-width: 100%; height: auto; border-radius: .5rem; margin-top: .75rem; }
   .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
   .actions form { margin: 0; }
+  form.upload { margin-top: .75rem; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-size: .9rem; }
+  form.upload input[type=text] { min-width: 14rem; }
   .secondary { background: #fff; color: #0a66c2; border: 1px solid #0a66c2; }
   .errors { color: #b42318; }
   textarea.sample { min-height: 7rem; }
@@ -68,7 +70,7 @@ const nav = `<p class="nav"><a href="/dashboard">Queue</a> &middot; <a href="/da
 const stateLabel = (state: string) => state.replace(/_/g, " ");
 
 function slotCard(item: QueueItem): string {
-  const kind = item.kind === "topic" ? "Topic post" : "hs.dhikr post (coming in a later release)";
+  const kind = item.kind === "topic" ? "Topic post" : "hs.dhikr post";
   const topic = item.topic ? ` &middot; ${escapeHtml(item.topic)}` : "";
   let body = "";
   if (item.draftText) {
@@ -92,16 +94,18 @@ function slotCard(item: QueueItem): string {
     : "";
   const cardForm = (label: string, template?: CardTemplate) =>
     `<form method="post" action="/dashboard/slots/${item.id}/card">${template ? `<input type="hidden" name="template" value="${template}">` : ""}<button type="submit" class="secondary">${label}</button></form>`;
-  const cardActions =
-    hasDraft && item.kind === "topic"
-      ? cardForm(item.cardContent ? "New card" : "Make card") +
-        CARD_TEMPLATES.filter((t) => t !== item.cardContent?.template).map((t) => cardForm(`Card: ${t}`, t)).join("")
-      : "";
+  const cardActions = hasDraft
+    ? cardForm(item.cardContent ? "New card" : "Make card") +
+      CARD_TEMPLATES.filter((t) => t !== item.cardContent?.template).map((t) => cardForm(`Card: ${t}`, t)).join("")
+    : "";
+  const uploadForm = hasDraft
+    ? `<form class="upload" method="post" action="/dashboard/slots/${item.id}/upload" enctype="multipart/form-data"><label>Your own image (PNG or JPEG, up to 5 MB) <input type="file" name="image" accept="image/png,image/jpeg" required></label> <label>Alt text <input type="text" name="altText" maxlength="300" required placeholder="Describe the image"></label> <button type="submit" class="secondary">Use this image</button></form>`
+    : "";
   const actions = [
     cardActions,
     item.state === "approved" ? action("unapprove", "Un-approve") : "",
     hasDraft ? `<a class="button secondary" href="/dashboard/slots/${item.id}/edit">Edit</a>` : "",
-    hasDraft ? action("regenerate", "Regenerate") : "",
+    hasDraft && item.kind === "topic" ? action("regenerate", "Regenerate") : "",
     hasDraft && item.kind === "topic" ? action("swap-topic", "Swap topic") : "",
     hasDraft || item.state === "planned" ? action("skip", "Skip") : "",
   ].join("");
@@ -112,7 +116,7 @@ function slotCard(item: QueueItem): string {
   return `<article class="slot" data-slot="${item.id}">
 <h2>${escapeHtml(formatCairoSlot(item.scheduledAt))}</h2>
 <p class="meta">${kind}${topic} &middot; <span class="state state-${item.state}">${escapeHtml(stateLabel(item.state))}</span></p>
-${body}${cardImg}${reason}${link}<div class="actions">${approve}${actions}</div>
+${body}${cardImg}${reason}${link}<div class="actions">${approve}${actions}</div>${uploadForm}
 </article>`;
 }
 

@@ -14,14 +14,13 @@ export async function insertSlots(db: Db, newSlots: NewSlot[]): Promise<void> {
   await db.insert(slots).values(newSlots).onConflictDoNothing();
 }
 
-/** Topic slots still waiting for a draft whose time falls in [from, to). */
-export async function plannedTopicSlotsBetween(db: Db, from: Date, to: Date) {
+/** Slots still waiting for a draft whose time falls in [from, to). */
+export async function plannedSlotsBetween(db: Db, from: Date, to: Date) {
   return db
     .select()
     .from(slots)
     .where(
       and(
-        eq(slots.kind, "topic"),
         eq(slots.state, "planned"),
         gte(slots.scheduledAt, from),
         lt(slots.scheduledAt, to),
@@ -69,6 +68,7 @@ export async function updateSlot(
     topicId: number;
     draftText: string;
     openToWork: boolean;
+    aspect: string;
     cardContent: CardContent;
     cardImage: Buffer;
     skipReason: string;
@@ -252,3 +252,13 @@ export async function listPublished(db: Db) {
 }
 
 export type PublishedPost = Awaited<ReturnType<typeof listPublished>>[number];
+
+/** Aspects of directing the AI that a live hs.dhikr post (or one still going out) has covered. A slot that never published covers nothing. */
+export async function coveredAspects(db: Db): Promise<string[]> {
+  const rows = await db
+    .select({ aspect: slots.aspect })
+    .from(slots)
+    .where(and(isNotNull(slots.aspect), notInArray(slots.state, RELEASED_STATES)))
+    .orderBy(asc(slots.scheduledAt));
+  return rows.flatMap((r) => (r.aspect ? [r.aspect] : []));
+}

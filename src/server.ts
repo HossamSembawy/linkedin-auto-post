@@ -4,6 +4,7 @@ import pg from "pg";
 import { createApp } from "./app";
 import { systemClock } from "./clock";
 import { loadConfig } from "./config";
+import { createGithub } from "./github";
 import { createLinkedIn } from "./linkedin";
 import { createLlm } from "./llm";
 import { createNotifier, notificationJobs } from "./notifier";
@@ -24,6 +25,7 @@ await migrate(db, { migrationsFolder: "./drizzle" });
 const llm = createLlm({ apiKey: config.anthropicApiKey });
 const linkedin = createLinkedIn({ clientId: config.linkedinClientId, clientSecret: config.linkedinClientSecret });
 
+const github = createGithub({ token: config.githubToken, repo: config.hsDhikrRepo });
 const telegram = createTelegram({ botToken: config.telegramBotToken, chatId: config.telegramChatId });
 const notifier = createNotifier(telegram, config.baseUrl);
 
@@ -31,15 +33,9 @@ const { app, settled } = createApp({
   db,
   clock: systemClock,
   config,
-  // The GitHub adapter is wired in by a later ticket.
-  adapters: {
-    linkedin,
-    llm,
-    github: {},
-    telegram,
-  },
+  adapters: { linkedin, llm, github, telegram },
   jobs: [
-    weeklyJobs({ db, llm, notifier }),
+    weeklyJobs({ db, llm, github, notifier }),
     publishJobs({
       db,
       linkedin,

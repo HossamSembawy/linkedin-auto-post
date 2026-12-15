@@ -60,15 +60,17 @@ describe("weekly plan", () => {
 describe("Friday drafting", () => {
   const FRIDAY_18_CAIRO = "2026-01-16T16:00:00Z";
 
-  it("drafts both topic slots at 18:00 Cairo on Friday, leaving the hs.dhikr slot planned", async () => {
+  it("drafts all three slots at 18:00 Cairo on Friday: two topic posts and the hs.dhikr post", async () => {
     const t = await startAt(FRIDAY_18_CAIRO);
     await tickAt(t, FRIDAY_18_CAIRO);
 
     const html = await queueAt(t.agent);
-    expect(html.match(/awaiting approval/g)).toHaveLength(2);
+    expect(html.match(/awaiting approval/g)).toHaveLength(3);
     expect(html.match(/Draft about /g)).toHaveLength(2);
-    expect(html).toMatch(/<article[^>]*>(?:(?!<\/article>)[\s\S])*hs\.dhikr(?:(?!<\/article>)[\s\S])*>planned</);
+    expect(html.match(/Week note: /g)).toHaveLength(1);
+    expect(html).toMatch(/<article[^>]*>(?:(?!<\/article>)[\s\S])*hs\.dhikr(?:(?!<\/article>)[\s\S])*>awaiting approval</);
     expect(t.llm.topics).toHaveLength(2);
+    expect(t.llm.hsdhikr).toHaveLength(1);
   });
 
   it("gives each draft a different topic", async () => {
@@ -123,7 +125,7 @@ describe("Friday drafting", () => {
     expect(new Set(t.llm.topics).size).toBe(2);
     const html = await queueAt(t.agent);
     expect(html.match(/>skipped</g)).toHaveLength(1);
-    expect(html.match(/awaiting approval/g)).toHaveLength(1);
+    expect(html.match(/awaiting approval/g)).toHaveLength(2); // the other topic post, and the hs.dhikr post
   });
 
   it("skips a slot whose drafting fails, and shows the reason in the queue", async () => {
@@ -132,7 +134,7 @@ describe("Friday drafting", () => {
     await tickAt(t, FRIDAY_18_CAIRO);
 
     const html = await queueAt(t.agent);
-    expect(html.match(/>skipped</g)).toHaveLength(2);
+    expect(html.match(/>skipped</g)).toHaveLength(3);
     expect(html).toContain("Drafting failed: model unavailable");
   });
 });

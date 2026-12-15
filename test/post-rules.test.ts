@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPostRules } from "../src/post-rules";
+import { checkPostRules, INSTAGRAM_URL } from "../src/post-rules";
 import { validPost } from "./helpers/harness";
 
 const words = (n: number) => "word ".repeat(n).trim();
@@ -37,8 +37,15 @@ describe("checkPostRules", () => {
     },
   );
 
-  it("allows links in an hs.dhikr post, which links to the app", () => {
-    expect(checkPostRules(`${words(76)} https://example.com #a #b #c`, "hsdhikr")).toEqual([]);
+  it("allows the Instagram link in an hs.dhikr post, and bans the same text in a topic post", () => {
+    const text = `${words(76)} ${INSTAGRAM_URL} #a #b #c`;
+    expect(checkPostRules(text, "hsdhikr")).toEqual([]);
+    expect(checkPostRules(text, "topic")).toEqual([expect.stringContaining("links")]);
+  });
+
+  it("requires every hs.dhikr post to link to the hs.dhikr Instagram", () => {
+    expect(checkPostRules(`${words(77)} #a #b #c`, "hsdhikr")).toEqual([expect.stringContaining("Instagram")]);
+    expect(checkPostRules(`${words(76)} https://example.com/other #a #b #c`, "hsdhikr")).toEqual([expect.stringContaining("Instagram")]);
   });
 
   it("catches the banned phrase however it is spelled", () => {

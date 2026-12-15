@@ -4,6 +4,8 @@ export const MIN_WORDS = 80;
 export const MAX_WORDS = 150;
 export const HASHTAG_COUNT = 3;
 /** Phrases that must never appear in a post (compared ignoring case). */
+/** Every hs.dhikr post links here. It is the only link a post may carry, and only an hs.dhikr post may. */
+export const INSTAGRAM_URL = "https://www.instagram.com/hs.dhikr";
 export const BANNED_PHRASES = ["vibe coded", "vibe coding"] as const;
 
 const HASHTAG = /(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu;
@@ -37,6 +39,9 @@ export function checkPostRules(text: string, kind: SlotKind = "topic"): string[]
   }
   if (kind === "topic" && LINK.test(text)) {
     reasons.push("It must not contain links or web addresses.");
+  }
+  if (kind === "hsdhikr" && !text.includes(INSTAGRAM_URL)) {
+    reasons.push(`It must link to the hs.dhikr Instagram: ${INSTAGRAM_URL}`);
   }
   return reasons;
 }

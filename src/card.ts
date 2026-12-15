@@ -8,10 +8,13 @@ export const CARD_TEMPLATES = ["takeaway", "code", "diagram"] as const;
 export type CardTemplate = (typeof CARD_TEMPLATES)[number];
 
 /** What a card shows. The LLM supplies it; the renderer only draws it (no AI images, so no garbled text). */
-export type CardContent =
+export type GeneratedCard =
   | { template: "takeaway"; headline: string; altText: string }
   | { template: "code"; title: string; code: string; altText: string }
   | { template: "diagram"; title: string; steps: string[]; altText: string };
+
+/** A generated card, or an image the owner uploaded (a screenshot or video frame) with the alt text they wrote. */
+export type CardContent = GeneratedCard | { template: "upload"; altText: string };
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 627; // LinkedIn's recommended 1.91:1 link-image size
@@ -43,7 +46,7 @@ const drawable = (text: string, what: string) => {
 };
 
 /** Check LLM output against what a card can show; throws a readable error if it can't be drawn. */
-export function validateCard(raw: unknown): CardContent {
+export function validateCard(raw: unknown): GeneratedCard {
   const card = (raw ?? {}) as Record<string, unknown>;
   const str = (value: unknown, name: string, max: number) => {
     if (typeof value !== "string" || !value.trim()) throw new Error(`Card ${name} is missing`);
@@ -108,7 +111,7 @@ const frame = (label: string, body: unknown) =>
     ],
   );
 
-function layout(card: CardContent) {
+function layout(card: GeneratedCard) {
   switch (card.template) {
     case "takeaway":
       return frame(
@@ -141,7 +144,7 @@ function layout(card: CardContent) {
 }
 
 /** Draw a card as a 1200x627 PNG with Satori and resvg: no browser, no network, no AI image model. */
-export async function renderCard(card: CardContent): Promise<Buffer> {
+export async function renderCard(card: GeneratedCard): Promise<Buffer> {
   const svg = await satori(layout(card) as Parameters<typeof satori>[0], { width: CARD_WIDTH, height: CARD_HEIGHT, fonts: loadFonts() });
   return Buffer.from(new Resvg(svg, { fitTo: { mode: "width", value: CARD_WIDTH } }).render().asPng());
 }

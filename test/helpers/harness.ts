@@ -8,7 +8,10 @@ import type { Clock } from "../../src/clock";
 import { LinkedInApiError, LinkedInTokenInvalidError, type LinkedInLogin, type LinkedInPort } from "../../src/linkedin";
 import type { DraftingProfile } from "../../src/settings";
 import type { DraftFeedback, LlmPort, Verdict } from "../../src/llm";
+import type { SlotKind } from "../../src/db/schema";
 import type { CardContent, CardTemplate } from "../../src/card";
+import type { Commit, GithubPort } from "../../src/github";
+import { INSTAGRAM_URL } from "../../src/post-rules";
 import { createNotifier, notificationJobs, type TelegramPort } from "../../src/notifier";
 import { publishJobs } from "../../src/publishing";
 import { topicAlertJobs } from "../../src/topics";
@@ -66,6 +69,33 @@ export function fakeLinkedIn(): FakeLinkedIn {
 export const validPost = (opening = "A short note on something I learned") =>
   `${opening}. ${"I keep practising it in small steps and writing down what I notice. ".repeat(7)}#nodejs #backend #learning`;
 
+/** A valid hs.dhikr post: the same format rules, plus the Instagram link. */
+export const validHsDhikrPost = (opening = "A note on directing the AI that built my app") =>
+  validPost(opening).replace(" #nodejs", ` ${INSTAGRAM_URL} #nodejs`);
+
+export interface FakeGithub extends GithubPort {
+  /** Commits it returns, whatever the date asked for. */
+  commits: Commit[];
+  /** The `since` of every request, in order. */
+  requested: Date[];
+  failWith: Error | null;
+}
+
+/** Fake GitHub: tests script the week's commits or make the fetch fail. */
+export function fakeGithub(): FakeGithub {
+  const fake: FakeGithub = {
+    commits: [],
+    requested: [],
+    failWith: null,
+    recentCommits: async (since) => {
+      fake.requested.push(since);
+      if (fake.failWith) throw fake.failWith;
+      return fake.commits;
+    },
+  };
+  return fake;
+}
+
 export interface FakeLlm extends LlmPort {
   /** Topics it was asked to write about, in order (one entry per draft or rewrite). */
   topics: string[];
@@ -79,8 +109,12 @@ export interface FakeLlm extends LlmPort {
   cards: { postText: string; topic: string; template?: CardTemplate }[];
   /** When set, making a card fails with this error. */
   failCardWith: Error | null;
+  /** What it was asked to write an hs.dhikr post from, in order (one entry per draft or rewrite). */
+  hsdhikr: { commits: Commit[]; aspect?: string; openToWork: boolean; feedback?: DraftFeedback }[];
   /** Every text it was asked to review, in order. */
   reviewed: string[];
+  /** The kind of post each review was for, in order. */
+  reviewedKinds: SlotKind[];
   /** Texts to return from the next requests, in order; after they run out it writes a valid post. */
   draftQueue: string[];
   /** Verdicts to return from the next reviews, in order; after they run out it returns `defaultVerdict`. */
@@ -104,7 +138,9 @@ export function fakeLlm(): FakeLlm {
     feedback: [],
     cards: [],
     failCardWith: null,
+    hsdhikr: [],
     reviewed: [],
+    reviewedKinds: [],
     draftQueue: [],
     verdictQueue: [],
     defaultVerdict: { pass: true, reasons: [] },
@@ -125,6 +161,11 @@ export function fakeLlm(): FakeLlm {
       if (fake.failWith) throw fake.failWith;
       return fake.draftQueue.shift() ?? fake.fixedText ?? validPost(`Draft about ${topic}`);
     },
+    draftHsDhikrPost: async ({ commits, aspect, openToWork, feedback }) => {
+      fake.hsdhikr.push({ commits, aspect, openToWork, feedback });
+      if (fake.failWith) throw fake.failWith;
+      return fake.draftQueue.shift() ?? fake.fixedText ?? validHsDhikrPost(`Week note: ${aspect ?? commits[0]?.message ?? "commits"}`);
+    },
     draftCard: async (input) => {
       fake.cards.push(input);
       if (fake.failCardWith) throw fake.failCardWith;
@@ -139,8 +180,9 @@ export function fakeLlm(): FakeLlm {
             : { template, headline: `Takeaway number ${n}`, altText };
       return content;
     },
-    reviewPost: async ({ text }) => {
+    reviewPost: async ({ text, kind }) => {
       fake.reviewed.push(text);
+      fake.reviewedKinds.push(kind ?? "topic");
       if (fake.failReviewWith) throw fake.failReviewWith;
       return fake.verdictQueue.shift() ?? fake.defaultVerdict;
     },
@@ -167,8 +209,8 @@ export function fakeTelegram(): FakeTelegram {
   return fake;
 }
 
-export function fakeAdapters(linkedin: LinkedInPort, llm: LlmPort, telegram: TelegramPort): Adapters {
-  return { linkedin, llm, github: {}, telegram };
+export function fakeAdapters(linkedin: LinkedInPort, llm: LlmPort, github: GithubPort, telegram: TelegramPort): Adapters {
+  return { linkedin, llm, github, telegram };
 }
 
 export const SESSION_SECRET = "test-session-secret";
@@ -183,12 +225,13 @@ export async function buildTestApp(
   const clock = fakeClock(opts.startAt ?? "2026-01-15T07:00:00Z");
   const linkedin = fakeLinkedIn();
   const llm = fakeLlm();
+  const github = fakeGithub();
   const telegram = fakeTelegram();
   const notifier = createNotifier(telegram, BASE_URL);
   const built = createApp({
     db,
     clock,
-    adapters: fakeAdapters(linkedin, llm, telegram),
+    adapters: fakeAdapters(linkedin, llm, github, telegram),
     config: {
       tickSecret: TICK_SECRET,
       baseUrl: BASE_URL,
@@ -198,13 +241,13 @@ export async function buildTestApp(
       secureCookies: opts.secureCookies ?? false,
     },
     jobs: opts.jobs ?? [
-      weeklyJobs({ db, llm, notifier }),
+      weeklyJobs({ db, llm, github, notifier }),
       publishJobs({ db, linkedin, notifier, tokenEncryptionKey: TOKEN_KEY, ownerLinkedinSub: OWNER_SUB }),
       notificationJobs({ db, notifier }),
       topicAlertJobs({ db, notifier }),
     ],
   });
-  return { ...built, clock, linkedin, llm, telegram, db };
+  return { ...built, clock, linkedin, llm, github, telegram, db };
 }
 
 /** POST /cron/tick with the correct secret by default; pass null to omit the header. */

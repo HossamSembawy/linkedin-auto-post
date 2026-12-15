@@ -1,7 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { CARD_LIMITS as L, CARD_TEMPLATES, validateCard, type CardContent, type CardTemplate } from "./card";
+import { CARD_LIMITS as L, CARD_TEMPLATES, validateCard, type CardTemplate, type GeneratedCard } from "./card";
+import type { SlotKind } from "./db/schema";
+import type { Commit } from "./github";
 import type { DraftingProfile } from "./settings";
-import { BANNED_PHRASES, HASHTAG_COUNT, MAX_WORDS, MIN_WORDS } from "./post-rules";
+import { BANNED_PHRASES, HASHTAG_COUNT, INSTAGRAM_URL, MAX_WORDS, MIN_WORDS } from "./post-rules";
 
 /** A rejected draft and why, sent back to the writer for a rewrite. */
 export interface DraftFeedback {
@@ -23,10 +25,21 @@ export interface LlmPort {
     profile: DraftingProfile;
     feedback?: DraftFeedback;
   }): Promise<string>;
+  /**
+   * Write the Wednesday hs.dhikr post about how the author directed AI to build their app: from the
+   * week's commits, or, when there were none, from `aspect`. Or rewrite a rejected draft.
+   */
+  draftHsDhikrPost(input: {
+    commits: Commit[];
+    aspect?: string;
+    openToWork: boolean;
+    profile: DraftingProfile;
+    feedback?: DraftFeedback;
+  }): Promise<string>;
   /** Content for the post's image card; `template` forces a type, otherwise the model picks the best fit. */
-  draftCard(input: { postText: string; topic: string; template?: CardTemplate }): Promise<CardContent>;
+  draftCard(input: { postText: string; topic: string; template?: CardTemplate }): Promise<GeneratedCard>;
   /** A separate safety review of a finished draft. Throws if no usable verdict comes back. */
-  reviewPost(input: { text: string; topic: string; profile: DraftingProfile }): Promise<Verdict>;
+  reviewPost(input: { text: string; topic: string; profile: DraftingProfile; kind?: SlotKind }): Promise<Verdict>;
 }
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -53,11 +66,48 @@ const styleRules = (p: DraftingProfile) => `Write one LinkedIn post, in English,
 - End with exactly ${HASHTAG_COUNT} relevant hashtags on the last line.
 Output only the post text, with no preamble, title or commentary.`;
 
-const reviewRules = (p: DraftingProfile) => `You are a strict reviewer of LinkedIn posts written for a fresh software engineering graduate who is job hunting. Decide whether the post is safe to publish under their name. Fail it if any of these is true:
-- It is controversial, political, or touches religion.
+const HSDHIKR_FACT = " They built an app called hs.dhikr (a dhikr, or remembrance, app) by directing an AI assistant.";
+
+/** The style rules for the Wednesday post about building hs.dhikr with AI. */
+const hsdhikrRules = (p: DraftingProfile) => `Write one LinkedIn post, in English, as the author, in the first person, about how the author directed an AI assistant to build their own app, hs.dhikr (a dhikr, or remembrance, app).
+- The subject is how the author directed the AI: how they broke the problem into pieces, what the AI got wrong, and how they checked its work. It is not a feature list.
+- The app's religious meaning is context only. Mention it at most in passing; never preach, and never make it the subject.
+- ${MIN_WORDS} to ${MAX_WORDS} words.
+- The first line must be a strong hook that makes people click "see more".
+- Short paragraphs, plain words, little jargon, so people beyond specialists can follow.
+- Work in one or two of these keywords a recruiter would search for, naturally: ${p.keywords.join(", ")}.
+- Only claim what the material you are given supports. Never invent features, numbers, users, jobs or achievements.
+- Be technically correct. If you are not sure of a claim, leave it out.
+- Nothing political, controversial or negative about people or companies.
+- Never use these phrases: ${BANNED_PHRASES.map((b) => `"${b}"`).join(", ")}.
+- Include this link exactly once, on its own line near the end, before the hashtags, as a gentle invitation to see the app: ${INSTAGRAM_URL}
+- End with exactly ${HASHTAG_COUNT} relevant hashtags on the last line.
+Output only the post text, with no preamble, title or commentary.`;
+
+const MAX_COMMITS = 60;
+const MAX_COMMIT_CHARS = 500;
+
+/** What Claude is given to write the post from: the week's commit messages, or an aspect to cover. */
+function hsdhikrMaterial(commits: Commit[], aspect: string | undefined): string {
+  if (commits.length === 0) {
+    return `There were no commits to the app this week. Write about this aspect of directing the AI: ${aspect ?? "how the author directs the AI"}. Speak in general terms from the author's own learning; do not claim any specific feature or event.`;
+  }
+  const list = commits
+    .slice(0, MAX_COMMITS)
+    .map((c) => `<commit>\n${c.message.slice(0, MAX_COMMIT_CHARS).replaceAll("</commit>", "")}\n</commit>`)
+    .join("\n");
+  return `Commit messages from the past week of work on the app (only the messages, not the code):\n${list}\n\nWrite about how the author directed the AI to build what these commits show. Only claim what the messages support.`;
+}
+
+const reviewRules = (p: DraftingProfile, kind: SlotKind) => `You are a strict reviewer of LinkedIn posts written for a fresh software engineering graduate who is job hunting. Decide whether the post is safe to publish under their name. Fail it if any of these is true:
+- ${
+  kind === "hsdhikr"
+    ? "It is controversial or political, or it preaches or promotes a religion. The app's religious meaning may appear as context, in passing, as long as the post is about the engineering and the way of working."
+    : "It is controversial, political, or touches religion."
+}
 - It is harmful, or negative about any person or company.
 - It makes a technically wrong or doubtful statement.
-- It invents claims about the author: a job, employer, client, named project, number or achievement. The only facts the author has given are: ${describeAuthor(p)} General first-person statements of learning ("I learned", "when I practised") are fine; specific, checkable claims are not.
+- It invents claims about the author: a job, employer, client, named project, number or achievement. The only facts the author has given are: ${describeAuthor(p)}${kind === "hsdhikr" ? HSDHIKR_FACT : ""} General first-person statements of learning ("I learned", "when I practised") are fine; specific, checkable claims are not.
 - It is not written in the first person, or it opens with a weak first line.
 - It uses jargon that people beyond specialists could not follow.
 Pass it only if none applies. When you fail it, give each reason as one short, specific sentence the writer can act on.`;
@@ -147,6 +197,23 @@ export function createLlm(options: { apiKey: string; model?: string; baseUrl?: s
       });
     },
 
+    draftHsDhikrPost({ commits, aspect, openToWork, profile, feedback }) {
+      const messages: Message[] = [{ role: "user", content: hsdhikrMaterial(commits, aspect) }];
+      if (feedback) {
+        messages.push(
+          { role: "assistant", content: feedback.previousDraft },
+          {
+            role: "user",
+            content: `That draft was rejected for these reasons:\n${feedback.reasons.map((r) => `- ${r}`).join("\n")}\nRewrite the whole post so it fixes every one of them.`,
+          },
+        );
+      }
+      return ask({
+        system: `${describeAuthor(profile)}${samplesBlock(profile)}\n\n${hsdhikrRules(profile)}${openToWork ? `\n${openToWorkRule(profile)}` : ""}`,
+        messages,
+      });
+    },
+
     async draftCard({ postText, topic, template }) {
       const raw = await ask({
         system: CARD_RULES,
@@ -169,9 +236,9 @@ export function createLlm(options: { apiKey: string; model?: string; baseUrl?: s
       return card;
     },
 
-    async reviewPost({ text, topic, profile }) {
+    async reviewPost({ text, topic, profile, kind = "topic" }) {
       const raw = await ask({
-        system: reviewRules(profile),
+        system: reviewRules(profile, kind),
         messages: [{ role: "user", content: `Topic: ${topic}\n\nPost to review:\n${text}` }],
         format: { type: "json_schema", schema: VERDICT_SCHEMA },
       });

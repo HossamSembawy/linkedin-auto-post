@@ -1,6 +1,6 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { CARD_LIMITS, CARD_TEMPLATES, renderCard, type CardContent } from "../src/card";
+import { CARD_LIMITS, CARD_TEMPLATES, renderCard, type GeneratedCard } from "../src/card";
 import { queueAt, startAt, tickAt, validPost } from "./helpers/harness";
 
 const FRIDAY = "2026-01-16T16:00:00Z";
@@ -9,7 +9,7 @@ const SUNDAY_SLOT = "2026-01-18T07:00:00Z";
 const isPng = (buf: Buffer) => buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 const size = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
 
-const samples: Record<(typeof CARD_TEMPLATES)[number], CardContent> = {
+const samples: Record<(typeof CARD_TEMPLATES)[number], GeneratedCard> = {
   takeaway: { template: "takeaway", headline: "An index is a shortcut the database keeps for you", altText: "Takeaway card" },
   code: {
     template: "code",
@@ -62,7 +62,7 @@ const cardPng = async (t: Week, id: number) => {
 describe("a drafted topic post", () => {
   it("gets a card made from its content, shown in the queue preview with alt text", async () => {
     const t = await draftedWeek();
-    expect(t.llm.cards).toHaveLength(2);
+    expect(t.llm.cards).toHaveLength(3); // two topic posts and the hs.dhikr post
     expect(t.llm.cards[0]?.postText).toContain("Draft about");
     expect(t.llm.cards[0]?.topic).toBe(t.llm.topics[0]);
 
@@ -87,10 +87,10 @@ describe("a drafted topic post", () => {
     t.llm.failCardWith = new Error("card model unavailable");
     await tickAt(t, FRIDAY);
     const html = await queueAt(t.agent);
-    expect(html.match(/>awaiting approval</g)).toHaveLength(2);
+    expect(html.match(/>awaiting approval</g)).toHaveLength(3);
     expect(html).not.toContain("card.png");
     expect(html).toContain("Make card");
-    expect(t.telegram.sent.filter((m) => m.includes("image card could not be made"))).toHaveLength(2);
+    expect(t.telegram.sent.filter((m) => m.includes("image card could not be made"))).toHaveLength(3);
 
     t.llm.failCardWith = null;
     const id = Number(html.match(/data-slot="(\d+)"/)![1]);
@@ -146,7 +146,8 @@ describe("changing a card", () => {
     const t = await draftedWeek();
     await t.agent.post(`/dashboard/slots/${t.sunday}/skip`);
     await post(t, t.sunday).expect(409);
-    await post(t, t.wednesday).expect(409); // no draft, no card
+    await t.agent.post(`/dashboard/slots/${t.wednesday}/skip`);
+    await post(t, t.wednesday).expect(409);
   });
 
   it("makes a new card when the draft is regenerated, and keeps the card when the owner edits the text", async () => {

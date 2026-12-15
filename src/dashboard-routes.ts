@@ -1,9 +1,11 @@
 import express, { Router, type Request, type Response } from "express";
+import multer from "multer";
 import type { AppDeps } from "./app";
 import { DAY_MS } from "./clock";
 import type { SessionPayload } from "./auth-routes";
 import { CARD_TEMPLATES, isCardTemplate } from "./card";
-import { editableSlot, editDraft, regenerateCard, regenerateDraft, swapTopic, type EditResult } from "./editing";
+import { editableSlot, editDraft, MAX_UPLOAD_BYTES, regenerateCard, regenerateDraft, swapTopic, uploadCard, type EditResult } from "./editing";
+import { imageType } from "./image";
 import { approveSlot, getCard, getSlot, listPublished, listQueue, skipSlot, unapproveSlot } from "./slots";
 import { loadTokenStatus } from "./token-store";
 import { addTopic, deleteTopic, editTopic, listTopics, toggleTopic, type TopicChange } from "./topics";
@@ -111,8 +113,34 @@ export function dashboardRoutes(deps: AppDeps): Router {
       return;
     }
     // The card can be regenerated under the same address, so it must never be cached.
-    res.set("cache-control", "no-store").type("png").send(card.png);
+    res.set("cache-control", "no-store").type(imageType(card.png) ?? "png").send(card.png);
   });
+
+  const receiveImage = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 4, fieldSize: 2_000 } }).single("image");
+
+  router.post(
+    "/dashboard/slots/:id/upload",
+    (req, res, next) =>
+      receiveImage(req, res, (err: unknown) => {
+        if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+          res.status(413).type("html").send(messagePage("Not changed", [`That image is too large. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`]));
+        } else if (err) {
+          res.status(422).type("html").send(messagePage("Not changed", ["The upload could not be read. Choose a PNG or JPEG image and describe it."]));
+        } else {
+          next();
+        }
+      }),
+    async (req, res) => {
+      const id = idParam(req);
+      const altText = typeof req.body?.altText === "string" ? req.body.altText : "";
+      const result = id === null ? ({ status: "conflict" } as const) : await uploadCard(deps.db, id, { bytes: req.file?.buffer, altText }, deps.clock);
+      if (result.status === "rejected") {
+        res.status(422).type("html").send(messagePage("Not changed", ["The image was not used:", ...result.reasons]));
+        return;
+      }
+      respond(res, result);
+    },
+  );
 
   router.post("/dashboard/slots/:id/card", express.urlencoded({ extended: false, limit: "1kb" }), async (req, res) => {
     const id = idParam(req);

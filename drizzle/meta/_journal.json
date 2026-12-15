@@ -71,6 +71,13 @@
       "when": 1797351958318,
       "tag": "0009_stiff_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797352713740,
+      "tag": "0010_hsdhikr_aspect",
+      "breakpoints": true
     }
   ]
 }

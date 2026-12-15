@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DAY_MS } from "../src/clock";
 import { queueAt, signIn, startAt, tickAt, validPost } from "./helpers/harness";
 
-// Fri 2026-01-16 18:00 Cairo drafts the week: two topic slots (Sun 18 Jan, Tue 20 Jan).
+// Fri 2026-01-16 18:00 Cairo drafts the week: two topic slots (Sun 18 Jan, Tue 20 Jan) and the hs.dhikr slot (Wed 21 Jan).
 const FRIDAY = "2026-01-16T16:00:00Z";
 
 describe("the deterministic rules", () => {
@@ -19,7 +19,7 @@ describe("the deterministic rules", () => {
 
     const html = await queueAt(t.agent);
     expect(html).toContain("The rewrite");
-    expect(html.match(/>awaiting approval</g)).toHaveLength(2);
+    expect(html.match(/>awaiting approval</g)).toHaveLength(3);
   });
 
   it("skip the slot with their reasons when the draft is still wrong after two rewrites", async () => {
@@ -29,8 +29,9 @@ describe("the deterministic rules", () => {
 
     expect(t.llm.reviewed).toHaveLength(0);
     expect(t.llm.topics).toHaveLength(6); // two slots, each: one draft and two rewrites
+    expect(t.llm.hsdhikr).toHaveLength(3); // the hs.dhikr slot has the same rules
     const html = await queueAt(t.agent);
-    expect(html.match(/>skipped</g)).toHaveLength(2);
+    expect(html.match(/>skipped</g)).toHaveLength(3);
     expect(html).toContain("Safety check failed after 2 rewrites");
     expect(html).toContain("80 to 150 words");
   });
@@ -43,8 +44,8 @@ describe("the safety verdict", () => {
     await tickAt(t, FRIDAY);
 
     expect(t.llm.feedback[1]?.reasons).toEqual(["It claims a job the author never had."]);
-    expect(t.llm.reviewed).toHaveLength(3); // the failed draft, its rewrite, and the second slot's draft
-    expect((await queueAt(t.agent)).match(/>awaiting approval</g)).toHaveLength(2);
+    expect(t.llm.reviewed).toHaveLength(4); // the failed draft, its rewrite, and the other two slots' drafts
+    expect((await queueAt(t.agent)).match(/>awaiting approval</g)).toHaveLength(3);
   });
 
   it("skips the slot, with the reasons shown and sent on Telegram, after three failed verdicts in a row", async () => {
@@ -53,9 +54,9 @@ describe("the safety verdict", () => {
     await tickAt(t, FRIDAY);
 
     const html = await queueAt(t.agent);
-    expect(html.match(/>skipped</g)).toHaveLength(2);
+    expect(html.match(/>skipped</g)).toHaveLength(3);
     expect(html).toContain("Safety check failed after 2 rewrites: It is political.");
-    expect(t.telegram.sent).toHaveLength(2);
+    expect(t.telegram.sent).toHaveLength(3);
     expect(t.telegram.sent[0]).toContain("It is political.");
     expect(t.llm.topics).toHaveLength(6);
   });
@@ -66,7 +67,7 @@ describe("the safety verdict", () => {
     await tickAt(t, FRIDAY);
 
     const html = await queueAt(t.agent);
-    expect(html.match(/>skipped</g)).toHaveLength(2);
+    expect(html.match(/>skipped</g)).toHaveLength(3);
     expect(html).toContain("Drafting failed: verdict was not valid JSON");
   });
 
@@ -74,8 +75,9 @@ describe("the safety verdict", () => {
     const t = await startAt(FRIDAY);
     await tickAt(t, FRIDAY);
     expect(t.llm.topics).toHaveLength(2);
-    expect(t.llm.reviewed).toHaveLength(2);
-    expect((await queueAt(t.agent)).match(/>awaiting approval</g)).toHaveLength(2);
+    expect(t.llm.hsdhikr).toHaveLength(1);
+    expect(t.llm.reviewed).toHaveLength(3);
+    expect((await queueAt(t.agent)).match(/>awaiting approval</g)).toHaveLength(3);
   });
 });
 
@@ -96,12 +98,13 @@ describe("the open-to-work line", () => {
         new Date(Date.parse(`${friday}T07:00:00Z`) + daysAfterFriday * DAY_MS).toISOString();
       await tickAt(t, at0900Cairo(2)); // Sunday's slot
       await tickAt(t, at0900Cairo(4)); // Tuesday's slot
+      await tickAt(t, at0900Cairo(5)); // Wednesday's hs.dhikr slot: never approved here, so it is skipped and counts for nothing
     }
     expect(t.llm.topics).toHaveLength(16);
     expect(t.linkedin.published).toHaveLength(16);
     const flagged = t.llm.openToWork.map((flag, i) => (flag ? i : -1)).filter((i) => i >= 0);
     expect(flagged).toEqual([7, 15]);
-  });
+  }, 90_000); // eight weeks of drafting, each drawing three image cards
 
   it("does not count drafts that were skipped, so unapproved weeks never shift it", async () => {
     const t = await startAt(FRIDAY);

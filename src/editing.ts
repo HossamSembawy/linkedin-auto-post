@@ -1,7 +1,8 @@
-import { makeCard, type CardTemplate } from "./card";
+import { CARD_LIMITS, isCardTemplate, makeCard, type CardTemplate } from "./card";
 import type { Clock } from "./clock";
 import type { Db } from "./db";
-import { draftCheckedPost } from "./drafting";
+import { draftCheckedPost, HSDHIKR_TOPIC } from "./drafting";
+import { imageType } from "./image";
 import type { LlmPort } from "./llm";
 import { checkPostRules } from "./post-rules";
 import { loadProfile } from "./settings";
@@ -77,10 +78,35 @@ export async function regenerateCard(
   const slot = await editableSlot(db, id, clock.now());
   if (!slot?.draftText) return { status: "conflict" };
   const topic = slot.topicId !== null ? await getTopic(db, slot.topicId) : null;
+  const current = slot.cardContent?.template; // an uploaded image has no template to keep
   const card = await makeCard(llm, {
     postText: slot.draftText,
-    topic: topic?.text ?? "",
-    template: template ?? slot.cardContent?.template,
+    topic: topic?.text ?? (slot.kind === "hsdhikr" ? HSDHIKR_TOPIC : ""),
+    template: template ?? (isCardTemplate(current) ? current : undefined),
   });
   return { status: (await replaceCard(db, id, clock.now(), card)) ? "ok" : "conflict" };
+}
+
+/** The largest image the owner may upload. */
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Put the owner's own image (a screenshot or video frame) on the slot in place of its card. The alt text
+ * is required: it is what a screen reader says for the post's image.
+ */
+export async function uploadCard(
+  db: Db,
+  id: number,
+  upload: { bytes: Buffer | undefined; altText: string },
+  clock: Clock,
+): Promise<EditResult> {
+  if (!(await editableSlot(db, id, clock.now()))) return { status: "conflict" };
+  const altText = upload.altText.trim();
+  const reasons: string[] = [];
+  if (!upload.bytes || !imageType(upload.bytes)) reasons.push("Choose a PNG or JPEG image.");
+  if (!altText) reasons.push("Describe the image in a sentence (its alt text), so screen readers can read it.");
+  if (altText.length > CARD_LIMITS.altText) reasons.push(`The alt text must be at most ${CARD_LIMITS.altText} characters.`);
+  if (reasons.length > 0 || !upload.bytes) return { status: "rejected", reasons };
+  const done = await replaceCard(db, id, clock.now(), { content: { template: "upload", altText }, png: upload.bytes });
+  return { status: done ? "ok" : "conflict" };
 }

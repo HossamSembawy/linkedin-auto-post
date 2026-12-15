@@ -9,6 +9,9 @@ export interface ServerConfig extends AppConfig {
   telegramBotToken: string;
   /** The owner's chat; the only place notifications are ever sent. */
   telegramChatId: string;
+  /** Read-only fine-grained token for the private hs-dhikr repository, and that repository as "owner/name". */
+  githubToken: string;
+  hsDhikrRepo: string;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -38,5 +41,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     anthropicApiKey: required(env, "ANTHROPIC_API_KEY"),
     telegramBotToken: required(env, "TELEGRAM_BOT_TOKEN"),
     telegramChatId: required(env, "TELEGRAM_CHAT_ID"),
+    githubToken: required(env, "GITHUB_TOKEN"),
+    hsDhikrRepo: required(env, "HS_DHIKR_REPO"),
   };
 }

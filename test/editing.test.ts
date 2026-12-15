@@ -5,7 +5,7 @@ import { slots, topics } from "../src/db/schema";
 import { queueAt, startAt, tickAt, validPost } from "./helpers/harness";
 
 // Fri 2026-01-16 18:00 Cairo drafts the week: Sun 18 Jan and Tue 20 Jan topic posts at 09:00 Cairo
-// (07:00Z), and the Wed 21 Jan hs.dhikr placeholder, which stays planned.
+// (07:00Z), and the Wed 21 Jan hs.dhikr post.
 const FRIDAY = "2026-01-16T16:00:00Z";
 const SUNDAY_SLOT = "2026-01-18T07:00:00Z";
 
@@ -29,12 +29,13 @@ describe("editing a draft inline", () => {
   it("saves the owner's text unchanged when it passes the rules, without asking the AI", async () => {
     const t = await draftedWeek();
     const asked = t.llm.topics.length;
+    const reviewed = t.llm.reviewed.length;
     const mine = validPost("My own opening");
     await edit(t, t.sunday, mine).expect(302).expect("location", "/dashboard");
 
     expect(card(await queueAt(t.agent), t.sunday)).toContain("My own opening");
     expect(t.llm.topics).toHaveLength(asked);
-    expect(t.llm.reviewed).toHaveLength(asked);
+    expect(t.llm.reviewed).toHaveLength(reviewed);
   });
 
   it("keeps line breaks as typed, whatever the browser sends", async () => {
@@ -180,10 +181,10 @@ describe("un-approving and skipping", () => {
     expect(t.llm.topics).toHaveLength(1);
     const html = await queueAt(t.agent);
     expect(html.match(/>skipped</g)).toHaveLength(1);
-    expect(html.match(/>awaiting approval</g)).toHaveLength(1);
+    expect(html.match(/>awaiting approval</g)).toHaveLength(2); // Sunday's topic post and the hs.dhikr post
   });
 
-  it("can skip a slot that has no draft yet", async () => {
+  it("can skip the hs.dhikr draft", async () => {
     const t = await draftedWeek();
     await act(t, t.wednesday, "skip").expect(302);
     expect(await stateOf(t, t.wednesday)).toBe("skipped");
@@ -246,7 +247,8 @@ describe("once a slot has moved on", () => {
 
   it("does not even offer the edit page for a slot that has moved on", async () => {
     const t = await draftedWeek();
-    await t.agent.get(`/dashboard/slots/${t.wednesday}/edit`).expect(409); // no draft
+    await act(t, t.wednesday, "skip").expect(302);
+    await t.agent.get(`/dashboard/slots/${t.wednesday}/edit`).expect(409); // skipped
     await t.agent.get(`/dashboard/slots/${t.sunday}/edit`).expect(200);
     t.clock.set(SUNDAY_SLOT);
     await t.agent.get(`/dashboard/slots/${t.sunday}/edit`).expect(409);
