@@ -137,6 +137,15 @@ export async function slotIdsDueForSettling(db: Db, now: Date): Promise<number[]
   return rows.map((row) => row.id);
 }
 
+/** Drafts awaiting approval whose slot time falls in (from, to]. */
+export async function awaitingApprovalBetween(db: Db, from: Date, to: Date) {
+  return db
+    .select()
+    .from(slots)
+    .where(and(eq(slots.state, "awaiting_approval"), gt(slots.scheduledAt, from), lte(slots.scheduledAt, to)))
+    .orderBy(asc(slots.scheduledAt));
+}
+
 export async function markTopicUsed(db: Db, topicId: number, now: Date): Promise<void> {
   await db.update(topics).set({ usedAt: now }).where(eq(topics.id, topicId));
 }

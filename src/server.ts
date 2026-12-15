@@ -6,6 +6,8 @@ import { systemClock } from "./clock";
 import { loadConfig } from "./config";
 import { createLinkedIn } from "./linkedin";
 import { createLlm } from "./llm";
+import { createNotifier, notificationJobs } from "./notifier";
+import { createTelegram } from "./telegram";
 import { publishJobs } from "./publishing";
 import { weeklyJobs } from "./weekly";
 import * as schema from "./db/schema";
@@ -21,6 +23,9 @@ await migrate(db, { migrationsFolder: "./drizzle" });
 const llm = createLlm({ apiKey: config.anthropicApiKey });
 const linkedin = createLinkedIn({ clientId: config.linkedinClientId, clientSecret: config.linkedinClientSecret });
 
+const telegram = createTelegram({ botToken: config.telegramBotToken, chatId: config.telegramChatId });
+const notifier = createNotifier(telegram, config.baseUrl);
+
 const { app, settled } = createApp({
   db,
   clock: systemClock,
@@ -30,16 +35,18 @@ const { app, settled } = createApp({
     linkedin,
     llm,
     github: {},
-    telegram: { sendMessage: async () => {} },
+    telegram,
   },
   jobs: [
-    weeklyJobs({ db, llm }),
+    weeklyJobs({ db, llm, notifier }),
     publishJobs({
       db,
       linkedin,
+      notifier,
       tokenEncryptionKey: config.tokenEncryptionKey,
       ownerLinkedinSub: config.ownerLinkedinSub,
     }),
+    notificationJobs({ db, notifier }),
   ],
 });
 

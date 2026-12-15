@@ -31,6 +31,9 @@ export interface LinkedInPort {
 }
 
 /** Pinned LinkedIn API version (YYYYMM). Versions are supported for at least a year. */
+/** Where a published post can be viewed. */
+export const linkedinPostUrl = (postId: string) => `https://www.linkedin.com/feed/update/${postId}/`;
+
 export const LINKEDIN_VERSION = "202611";
 
 /**

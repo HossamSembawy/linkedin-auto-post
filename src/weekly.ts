@@ -3,6 +3,7 @@ import { addDays, cairoLocalToInstant, toCairoLocal, type CalendarDay } from "./
 import { DAY_MS } from "./clock";
 import type { Db } from "./db";
 import type { LlmPort } from "./llm";
+import type { Notifier } from "./notifier";
 import { insertSlots, pickTopic, plannedTopicSlotsBetween, updateSlot } from "./slots";
 
 /** Offsets from the week's Sunday: Sunday and Tuesday topic posts, Wednesday hs.dhikr. */
@@ -52,16 +53,19 @@ export function wantsOpenToWorkLine(scheduledAt: Date): boolean {
  * Draft the week's planned topic slots. A claimed job is never retried, so every exit path
  * settles each slot: it ends awaiting approval or skipped with a reason, never left behind.
  */
-export async function draftWeek(db: Db, llm: LlmPort, sunday: CalendarDay): Promise<void> {
+export async function draftWeek(db: Db, llm: LlmPort, notifier: Notifier, sunday: CalendarDay): Promise<void> {
   const weekStart = at(sunday, 0);
   const weekEnd = at(addDays(sunday, 7), 0);
   const triedTopicIds: number[] = []; // a topic that just failed must not go to the next slot
+  let drafted = 0;
 
   for (const slot of await plannedTopicSlotsBetween(db, weekStart, weekEnd)) {
     try {
       const topic = await pickTopic(db, triedTopicIds);
       if (!topic) {
-        await updateSlot(db, slot.id, { state: "skipped", skipReason: "No unused topics left. Add more topics." });
+        const reason = "No unused topics left. Add more topics.";
+        await updateSlot(db, slot.id, { state: "skipped", skipReason: reason });
+        await notifier.draftingFailed(slot.scheduledAt, reason);
         continue;
       }
       triedTopicIds.push(topic.id);
@@ -71,16 +75,19 @@ export async function draftWeek(db: Db, llm: LlmPort, sunday: CalendarDay): Prom
         openToWork: wantsOpenToWorkLine(slot.scheduledAt),
       });
       await updateSlot(db, slot.id, { state: "awaiting_approval", draftText });
+      drafted++;
     } catch (err) {
       console.error(`drafting slot ${slot.id} failed`, err);
       const reason = err instanceof Error ? err.message : String(err);
       await updateSlot(db, slot.id, { state: "skipped", skipReason: `Drafting failed: ${reason}` });
+      await notifier.draftingFailed(slot.scheduledAt, reason);
     }
   }
+  if (drafted > 0) await notifier.draftsReady(drafted);
 }
 
 /** Jobs for the coming week: plan its slots on any tick, draft them from Friday 18:00 Cairo. */
-export function weeklyJobs(deps: { db: Db; llm: LlmPort }): JobSource {
+export function weeklyJobs(deps: { db: Db; llm: LlmPort; notifier: Notifier }): JobSource {
   return (now) => {
     const sunday = nextSunday(now);
     const week = dayKey(sunday);
@@ -90,7 +97,7 @@ export function weeklyJobs(deps: { db: Db; llm: LlmPort }): JobSource {
         key: `draft-week:${week}`,
         run: async () => {
           await planWeek(deps.db, sunday); // idempotent: guards against the plan job having failed
-          await draftWeek(deps.db, deps.llm, sunday);
+          await draftWeek(deps.db, deps.llm, deps.notifier, sunday);
         },
       });
     }

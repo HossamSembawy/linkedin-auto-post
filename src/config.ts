@@ -6,6 +6,9 @@ export interface ServerConfig extends AppConfig {
   linkedinClientId: string;
   linkedinClientSecret: string;
   anthropicApiKey: string;
+  telegramBotToken: string;
+  /** The owner's chat; the only place notifications are ever sent. */
+  telegramChatId: string;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -33,5 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     linkedinClientId: required(env, "LINKEDIN_CLIENT_ID"),
     linkedinClientSecret: required(env, "LINKEDIN_CLIENT_SECRET"),
     anthropicApiKey: required(env, "ANTHROPIC_API_KEY"),
+    telegramBotToken: required(env, "TELEGRAM_BOT_TOKEN"),
+    telegramChatId: required(env, "TELEGRAM_CHAT_ID"),
   };
 }

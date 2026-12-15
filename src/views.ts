@@ -1,4 +1,5 @@
 import { formatCairoSlot } from "./cairo-time";
+import { linkedinPostUrl } from "./linkedin";
 import { splitPreview } from "./preview";
 import type { PublishedPost, QueueItem } from "./slots";
 
@@ -49,7 +50,6 @@ function tokenStatus(daysLeft: number | null, rejected: boolean): string {
   return `Token: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`;
 }
 
-const linkedinPostUrl = (postId: string) => `https://www.linkedin.com/feed/update/${postId}/`;
 
 const nav = `<p class="nav"><a href="/dashboard">Queue</a> &middot; <a href="/dashboard/history">History</a></p>`;
 

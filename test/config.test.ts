@@ -11,6 +11,8 @@ const valid = {
   LINKEDIN_CLIENT_ID: "id",
   LINKEDIN_CLIENT_SECRET: "secret",
   ANTHROPIC_API_KEY: "key",
+  TELEGRAM_BOT_TOKEN: "bot",
+  TELEGRAM_CHAT_ID: "123",
 };
 
 describe("loadConfig", () => {

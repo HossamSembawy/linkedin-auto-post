@@ -7,6 +7,7 @@ import * as schema from "../../src/db/schema";
 import type { Clock } from "../../src/clock";
 import { LinkedInTokenInvalidError, type LinkedInLogin, type LinkedInPort } from "../../src/linkedin";
 import type { LlmPort } from "../../src/llm";
+import { createNotifier, notificationJobs, type TelegramPort } from "../../src/notifier";
 import { publishJobs } from "../../src/publishing";
 import { weeklyJobs } from "../../src/weekly";
 
@@ -88,8 +89,27 @@ export function fakeLlm(): FakeLlm {
   return fake;
 }
 
-export function fakeAdapters(linkedin: LinkedInPort, llm: LlmPort): Adapters {
-  return { linkedin, llm, github: {}, telegram: { sendMessage: async () => {} } };
+export interface FakeTelegram extends TelegramPort {
+  /** Every message it was asked to send to the owner chat, in order. */
+  sent: string[];
+  failWith: Error | null;
+}
+
+/** Fake Telegram: records messages; tests can make sending fail. */
+export function fakeTelegram(): FakeTelegram {
+  const fake: FakeTelegram = {
+    sent: [],
+    failWith: null,
+    sendMessage: async (text) => {
+      if (fake.failWith) throw fake.failWith;
+      fake.sent.push(text);
+    },
+  };
+  return fake;
+}
+
+export function fakeAdapters(linkedin: LinkedInPort, llm: LlmPort, telegram: TelegramPort): Adapters {
+  return { linkedin, llm, github: {}, telegram };
 }
 
 export const SESSION_SECRET = "test-session-secret";
@@ -104,10 +124,12 @@ export async function buildTestApp(
   const clock = fakeClock(opts.startAt ?? "2026-01-15T07:00:00Z");
   const linkedin = fakeLinkedIn();
   const llm = fakeLlm();
+  const telegram = fakeTelegram();
+  const notifier = createNotifier(telegram, BASE_URL);
   const built = createApp({
     db,
     clock,
-    adapters: fakeAdapters(linkedin, llm),
+    adapters: fakeAdapters(linkedin, llm, telegram),
     config: {
       tickSecret: TICK_SECRET,
       baseUrl: BASE_URL,
@@ -117,11 +139,12 @@ export async function buildTestApp(
       secureCookies: opts.secureCookies ?? false,
     },
     jobs: opts.jobs ?? [
-      weeklyJobs({ db, llm }),
-      publishJobs({ db, linkedin, tokenEncryptionKey: TOKEN_KEY, ownerLinkedinSub: OWNER_SUB }),
+      weeklyJobs({ db, llm, notifier }),
+      publishJobs({ db, linkedin, notifier, tokenEncryptionKey: TOKEN_KEY, ownerLinkedinSub: OWNER_SUB }),
+      notificationJobs({ db, notifier }),
     ],
   });
-  return { ...built, clock, linkedin, llm, db };
+  return { ...built, clock, linkedin, llm, telegram, db };
 }
 
 /** POST /cron/tick with the correct secret by default; pass null to omit the header. */

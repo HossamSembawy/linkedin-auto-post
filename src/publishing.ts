@@ -1,5 +1,6 @@
 import type { Job, JobSource } from "./app";
 import type { Db } from "./db";
+import type { Notifier } from "./notifier";
 import { LinkedInTokenInvalidError, type LinkedInPort } from "./linkedin";
 import { claimForPublishing, getSlot, markTopicUsed, slotIdsDueForSettling, updateSlot } from "./slots";
 import { loadAccessToken, loadTokenStatus, markTokenInvalid } from "./token-store";
@@ -10,6 +11,7 @@ export const PUBLISH_GRACE_MS = 30 * 60 * 1000;
 interface PublishDeps {
   db: Db;
   linkedin: LinkedInPort;
+  notifier: Notifier;
   tokenEncryptionKey: string;
   /** The owner's LinkedIn member ID; the author of every post. */
   ownerLinkedinSub: string;
@@ -36,18 +38,21 @@ async function settleSlot(deps: PublishDeps, slotId: number, now: Date): Promise
   if (slot.state !== "approved") {
     const reason = slot.state === "awaiting_approval" ? "Not approved in time" : "No draft was ready in time";
     await updateSlot(db, slotId, { state: "skipped", skipReason: reason });
+    await deps.notifier.notPublished(slot.scheduledAt, reason);
     return;
   }
   if (now.getTime() > slot.scheduledAt.getTime() + PUBLISH_GRACE_MS) {
-    await updateSlot(db, slotId, {
-      state: "missed",
-      skipReason: `The scheduler only reached this slot more than ${PUBLISH_GRACE_MS / 60_000} minutes after its time, so it was not published.`,
-    });
+    const reason = `The scheduler only reached this slot more than ${PUBLISH_GRACE_MS / 60_000} minutes after its time.`;
+    await updateSlot(db, slotId, { state: "missed", skipReason: reason });
+    await deps.notifier.notPublished(slot.scheduledAt, reason);
     return;
   }
   if (!(await claimForPublishing(db, slotId))) return;
 
-  const fail = (reason: string) => updateSlot(db, slotId, { state: "failed", skipReason: reason });
+  const fail = async (reason: string) => {
+    await updateSlot(db, slotId, { state: "failed", skipReason: reason });
+    await deps.notifier.notPublished(slot.scheduledAt, reason);
+  };
 
   const token = await loadTokenStatus(db);
   if (!token || token.invalidatedAt || token.expiresAt <= now) {
@@ -70,7 +75,8 @@ async function settleSlot(deps: PublishDeps, slotId: number, now: Date): Promise
   } catch (err) {
     if (err instanceof LinkedInTokenInvalidError) {
       await markTokenInvalid(db, now);
-      await fail("LinkedIn rejected the token. Log in again.");
+      await updateSlot(db, slotId, { state: "failed", skipReason: "LinkedIn rejected the token. Log in again." });
+      await deps.notifier.tokenRejected(slot.scheduledAt);
     } else {
       console.error(`publishing slot ${slotId} failed`, err);
       await fail(`LinkedIn error: ${err instanceof Error ? err.message : String(err)}`);
@@ -86,4 +92,5 @@ async function settleSlot(deps: PublishDeps, slotId: number, now: Date): Promise
     console.error(`slot ${slotId} IS LIVE on LinkedIn as ${postId}, but recording it failed`, err);
     throw err;
   }
+  await deps.notifier.published(slot.scheduledAt, postId);
 }
