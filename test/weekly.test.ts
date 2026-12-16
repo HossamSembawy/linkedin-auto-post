@@ -68,7 +68,8 @@ describe("Friday drafting", () => {
     expect(html.match(/awaiting approval/g)).toHaveLength(3);
     expect(html.match(/Draft about /g)).toHaveLength(2);
     expect(html.match(/Week note: /g)).toHaveLength(1);
-    expect(html).toMatch(/<article[^>]*>(?:(?!<\/article>)[\s\S])*hs\.dhikr(?:(?!<\/article>)[\s\S])*>awaiting approval</);
+    const hsdhikrSlot = html.match(/<article class="slot"[\s\S]*?<\/article>/g)?.find((a) => a.includes("hs.dhikr post"));
+    expect(hsdhikrSlot).toContain(">awaiting approval<");
     expect(t.llm.topics).toHaveLength(2);
     expect(t.llm.hsdhikr).toHaveLength(1);
   });
